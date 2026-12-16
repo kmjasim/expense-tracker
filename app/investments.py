@@ -5,7 +5,9 @@ from decimal import Decimal as D
 import re
 from flask import Blueprint, abort, render_template, request, session, redirect, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import func
+from sqlalchemy import func, text
+from sqlalchemy.exc import SQLAlchemyError
+from flask import current_app
 from sqlalchemy.exc import IntegrityError
 from .extensions import db
 from .models import Account, Category, TransactionBDT as Tx, TxnType
@@ -50,11 +52,22 @@ class Project(db.Model):
     profit = db.Column(Money, nullable=False)
 
 
-@bp.cli.command("init")
-def initialize():
+def ensure_schema():
+    """Initialize only this feature, once per app worker after a successful commit."""
+    if current_app.extensions.get("investment_schema_ready"):
+        return
     with db.engine.begin() as connection:
+        if connection.dialect.name == "postgresql":
+            # Serialize first visits across workers, including pooled Neon connections.
+            connection.execute(text("SELECT pg_advisory_xact_lock(174130, 3021)"))
         for model in (Plan, Value, Project):
             model.__table__.create(connection, checkfirst=True)
+    current_app.extensions["investment_schema_ready"] = True
+
+
+@bp.cli.command("init")
+def initialize():
+    ensure_schema()
     print("Investment tables ready.")
 
 
@@ -159,6 +172,12 @@ def portfolio():
     if request.method == "POST" and not secrets.compare_digest(
             token.encode(), request.form.get("token", "").encode()):
         abort(403)
+    try:
+        ensure_schema()
+    except SQLAlchemyError:
+        current_app.logger.exception("Investment table setup failed")
+        return ("Investment setup is unavailable. Check the database connection "
+                "and table creation permissions in the server logs.", 503)
     rows, other, incomes = ledger(uid, today)
     if request.method == "POST":
         try:
