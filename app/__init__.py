@@ -81,6 +81,8 @@ def register_blueprints(app: Flask) -> None:
     from .settings import settings as settings_blueprint
 
     # Register them with optional URL prefixes
+    from .investments import bp as investment_bp
+    app.register_blueprint(investment_bp)
     app.register_blueprint(main_blueprint)                      # /
     app.register_blueprint(auth_blueprint, url_prefix="/auth")  # /auth/login, /auth/register
     app.register_blueprint(settings_blueprint)                  # /settings/...            # /transactions/...
@@ -202,3 +204,4 @@ def register_error_handlers(app: Flask) -> None:
     # def not_found(e):
     #     return render_template("errors/404.html"), 404
     pass
+

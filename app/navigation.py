@@ -96,3 +96,8 @@ MENU = [
     "endpoint": "main.reports_page",
 },
 ]
+
+
+if not any(item.get("endpoint") == "investments.portfolio" for item in MENU):
+    position = next((i+1 for i,item in enumerate(MENU) if item.get("endpoint") == "main.transactions_page"), len(MENU))
+    MENU.insert(position, {"label":"Investments", "icon":"bi bi-graph-up-arrow", "endpoint":"investments.portfolio"})

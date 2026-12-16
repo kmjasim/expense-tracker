@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+.iv{--ink:#173543;--green:#087768;--line:#dce7e9;color:var(--ink);max-width:1460px;margin:auto;font:14px/1.55 system-ui;min-width:0}
+.iv *{box-sizing:border-box;min-width:0}
+.iv h1,.iv h2,.iv p{margin:0 0 10px;color:inherit}
+.iv h1{font-size:30px;font-weight:750;letter-spacing:-1px}
+.iv h2{font-size:17px;font-weight:700}
+.iv small,.iv label{display:block;font-size:12px;color:#58717c;font-weight:550}
+.iv b{display:block;font-size:clamp(18px,1.6vw,26px);letter-spacing:-.6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.iv article,.iv details{border:1px solid var(--line);padding:19px;background:white;border-radius:16px;margin-bottom:16px;overflow-wrap:anywhere}
+.iv .hero{background:#123e46;color:white;border-color:#123e46}
+.iv .hero small{color:#b4e7dc}
+.iv .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:0 14px}
+.iv .pair{grid-template-columns:1.35fr 1fr}
+.iv nav,.iv form,.iv .line{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.iv .line{justify-content:space-between}
+.iv nav{margin:12px 0 20px;border-bottom:1px solid var(--line)}
+.iv a,.iv summary{color:var(--green);cursor:pointer;font-weight:650;text-decoration:none}
+.iv nav a{padding:10px;color:#526975;border-bottom:3px solid transparent}
+.iv nav .on{color:var(--green);border-color:currentColor}
+.iv form{align-items:end;margin:12px 0}
+.iv label{flex:1 1 135px}
+.iv input,.iv select,.iv button{font:inherit;background:white;color:var(--ink);padding:9px;border:1px solid #cbdbdf;border-radius:9px;width:100%;margin-top:4px;height:40px}
+.iv button{background:var(--green);color:white;width:auto;border:none;font-weight:600;padding-inline:15px}
+.iv .bad{color:#ab3342;background:#fff0f1}
+.iv .pill{padding:5px 10px;border-radius:9px;background:#def5ec;color:#096556;font-weight:600}
+.iv .scroll{overflow:auto}
+.iv table{width:100%;white-space:nowrap;font-size:13px}
+.iv td,.iv th{padding:10px;text-align:right;border-bottom:1px solid var(--line)}
+.iv :is(td,th):first-child{text-align:left}
+.iv th{color:#56707d;background:#f5f9fa}
+.iv .bars{display:flex;gap:5px;height:185px;margin:20px 0;background:repeating-linear-gradient(#eaf0f1 0 1px,transparent 1px 25%)}
+.iv .bars a{flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;font-size:11px}
+.iv .bars i{background:#199886;border-radius:6px 6px 0 0;width:70%;min-height:2px}
+.iv .bars a:hover i{background:#193e52}
+.iv .ring{width:140px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;margin:12px auto}
+.iv .ring span{background:white;border-radius:50%;width:78%;aspect-ratio:1;display:grid;place-content:center;text-align:center;font-weight:700}
+.iv progress{width:100%;accent-color:#118777}
+.iv .dot{display:inline-block;height:10px;width:10px;background:var(--c);border-radius:50%;margin-right:6px}
+.iv summary{padding:5px 0}
+@media(max-width:950px){.iv .pair{grid-template-columns:1fr}.iv article{padding:13px}}
+</style>
+{% set colors=['#098775','#4577d4','#9362cc'] %}
+{% macro money(x) %}{{ '৳{:,.2f}'.format(x) if x is not none else '—' }}{% endmacro %}
+{% macro hidden(action,i='',key='') %}
+<input type="hidden" name="token" value="{{token}}"><input type="hidden" name="action" value="{{action}}"><input type="hidden" name="fund" value="{{i}}">{% if key %}<input type="hidden" name="principal" value="{{key}}">{% endif %}
+{% endmacro %}
+{% macro field(label,k,x='',step='0.01',opt=false) %}
+<label>{{label}}<input type="number" name="{{k}}" step="{{step}}" value="{{x if x is not none else ''}}" {% if k!='gain' %}min="0"{% endif %} {{'' if opt else 'required'}}></label>
+{% endmacro %}
+{% macro years() %}
+<div class="line"><a href="?tab={{tab}}&year={{year-1}}">← Previous</a><strong>{{year}}</strong><a href="?tab={{tab}}&year={{year+1}}">Next →</a></div>
+{% endmacro %}
+{% macro transactions(group) %}
+<div class="scroll"><table><tr><th>Date</th><th>Note</th><th>Contribution</th></tr>
+{% for t in group %}<tr><td>{{t.date}}</td><td>{{t.note or '—'}}</td><td>{{money(-t.amount)}}</td></tr>{% else %}<tr><td colspan="3">No matching payments</td></tr>{% endfor %}</table></div>
+{% endmacro %}
+<div class="iv">
+<div class="line"><div><small>PERSONAL PORTFOLIO &nbsp; / &nbsp; BDT</small><h1>Investments</h1></div>
+<a class="pill" href="?tab=1#update">＋ Update valuation</a></div>
+<nav>{% for name in tabs %}<a class="{{'on' if tab==loop.index0}}" href="?tab={{loop.index0}}&year={{year}}">{{name}}</a>{% endfor %}</nav>
+{% if msg %}<article role="status">{{msg}}</article>{% endif %}
+{% set complete=none not in latest %}
+{% if tab==0 %}
+<div class="grid">
+<article class="hero"><small>Fund market value</small><b>{{money(market if complete else none)}}</b><small>{{'Excludes cash and iHarvest' if complete else 'Add all three valuations'}}</small></article>
+<article><small>Fund contributions</small><b>{{money(-(rows|sum(start=[])|sum(attribute='amount')))}}</b><small>All completed BBL payments matched</small></article>
+<article><small>Unrealized gain / loss</small><b>{{money(latest|sum(attribute='gain') if complete else none)}}</b><small>Latest statement per fund</small></article>
+<article><small>Monthly SIP target</small><b>{{money(sip)}}</b><small>Three mutual funds</small></article>
+</div>
+<div class="grid pair">
+<article><h2>Monthly contributions</h2>{{years()}}
+<div class="bars">{% for d in months %}{% set a=totals[loop.index0] %}<a href="?tab=1&year={{year}}#m{{d.month}}" title="{{d.strftime('%B')}} · {{money(a)}}"><i style="height:{{a*85/peak}}%"></i>{{d.strftime('%b')}}</a>{% endfor %}</div>
+<div class="line"><small>Year total</small><strong>{{money(totals|sum)}}</strong></div></article>
+<article><h2>{{'Market allocation' if complete and market else 'Monthly SIP allocation'}}</h2>
+{% set denom=market if complete and market else sip %}
+{% set ns=namespace(stop=0,parts=[]) %}
+{% for n in funds %}{% set i=loop.index0 %}{% set pct=((latest[i].market if complete and market else target(i,today))*100/denom) if denom else 0 %}
+{% set ns.parts=ns.parts+[colors[i]~' '~ns.stop~'% '~(ns.stop+(pct|float))~'%'] %}{% set ns.stop=ns.stop+(pct|float) %}{% endfor %}
+{% if denom %}<div class="ring" style="background:conic-gradient({{ns.parts|join(',')}})"><span>{{'Market' if complete and market else 'SIP'}}<br>৳{{'{:,.0f}'.format(denom)}}</span></div>{% endif %}
+{% for n in funds %}{% set i=loop.index0 %}<div class="line"><small><i class="dot" style="--c:{{colors[i]}}"></i>{{n}}</small><strong>{{money(latest[i].market if complete and market else target(i,today))}}</strong></div>{% endfor %}
+</article></div>
+<article><div class="line"><h2>iHarvest · upcoming payouts</h2><a href="?tab=2">Manage projects →</a></div>
+{% for p,t,r,days,status,progress in cards if status not in ['Received','Check link'] %}<p>{{p.name}} · {{p.due}} · {{status}} · {{money(p.profit-t.amount)}}</p>{% else %}No open payouts.{% endfor %}
+{% if other %}<a href="?tab=2">{{other|length}} unmatched investment(s) to review</a>{% endif %}</article>
+{% endif %}
+{% if tab in [0,1] %}
+<div class="grid">{% for n in funds %}{% set i=loop.index0 %}{% set v=latest[i] %}
+<article style="border-top:4px solid {{colors[i]}}"><h2>{{n}}</h2><b>{{money(v.market if v else none)}}</b>
+<small>{{v.day if v else 'Awaiting statement'}} {% if v and rows[i] and rows[i][0].date>v.day %} · New payment since valuation{% endif %}</small>
+{% if v %}<p>Gain / loss &nbsp; {{money(v.gain)}}</p>{% endif %}
+<small>Contributed · {{money(-(rows[i]|sum(attribute='amount')))}}</small>
+<small>Monthly SIP · {{money(target(i,today))}}</small>
+{% if tab==0 %}<a href="?tab=1#fund{{i}}">View details →</a>{% else %}
+<div id="fund{{i}}">{% if v %}<p>{{v.units}} units × NAV {{v.nav}}</p>
+<small>Cost {{money(v.cost)}} · Cash {{money(v.cash)}}<br>Dividend {{money(v.dividend)}} · CIP units {{v.cip if v.cip is not none else '—'}}</small>
+{% if v.market-v.cost != v.gain %}<small>Statement gain differs from market less cost by {{money(v.gain-v.market+v.cost)}}.</small>{% endif %}{% endif %}
+<details><summary>Payments ({{rows[i]|length}})</summary>{{transactions(rows[i])}}</details>
+<details><summary>Change monthly SIP</summary><form method="post">{{hidden('plan',i)}}<label>Effective month<input type="date" name="day" value="{{today}}" required></label>{{field('Monthly target','target',target(i,today))}}<button>Save target</button></form></details></div>
+{% endif %}</article>{% endfor %}</div>
+{% endif %}
+{% if tab==1 %}
+<article id="update"><h2>Record a statement</h2><p>Use one fund at a time. Saving the same fund and date replaces its snapshot.</p>
+<form method="post"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="action" value="value">
+<label>Fund<select name="fund">{% for n in funds %}<option value="{{loop.index0}}">{{n}}</option>{% endfor %}</select></label>
+<label>Statement date<input type="date" name="day" value="{{today}}" max="{{today}}" required></label>
+{{field('Total units incl. CIP','units','','0.000001')}}{{field('NAV','nav','','0.000001')}}{{field('Purchase cost','cost')}}
+{% for k,label in [('market','Market value'),('gain','Unrealized gain / loss'),('cash','Cash'),('dividend','Total dividends'),('cip','CIP units')] %}{{field(label,k,'','0.000001' if k=='cip' else '0.01',true)}}{% endfor %}
+<button>Save valuation</button></form><small>Only fund, date, total units, NAV and cost are required. Blank market value uses units × NAV. Blank gain uses market value less cost.</small></article>
+<article><h2>SIP calendar</h2>{{years()}}<small>BBL payments · tracking starts with each fund’s first matched payment. Select a month for details.</small>
+{% for d in months %}{% set j=loop.index0 %}
+<details id="m{{d.month}}"><summary>{{d.strftime('%B')}} · {{money(totals[j])}}</summary>
+{% for n in funds %}{% set i=loop.index0 %}{% set a=paid[i][j] %}{% set goal=target(i,d) %}
+<p>{{n}} · {{money(a)}} / {{money(goal)}} · <strong>{{'Extra' if a>goal else 'Paid' if a and a==goal else 'Partial' if a else 'Paused' if not goal else 'Upcoming' if d>today else '—' if not rows[i] or d<rows[i][-1].date.replace(day=1) else 'Pending' if d==today.replace(day=1) else 'Missing'}}</strong></p>
+{% for t in rows[i] if t.date.month==d.month and t.date.year==year %}<small>{{t.date}} · {{money(-t.amount)}}</small>{% endfor %}{% endfor %}</details>{% endfor %}</article>
+{% endif %}
+{% if tab==2 %}
+<article><h2>Link an iHarvest project</h2><small>Choose an unmatched BDT Investment expense from any account. Record the full payout as one BDT income, then link it here. Linking leaves your bank ledger unchanged.</small>
+{% if other %}<form method="post">{{hidden('project')}}
+<label>Investment<select name="principal">{% for t in other %}<option value="{{t.id}}">{{t.date}} · {{money(-t.amount)}} · {{t.note}}</option>{% endfor %}</select></label>
+<label>Project<input name="name" required maxlength="100"></label><label>Maturity<input type="date" name="due" required></label>{{field('Fixed profit (BDT)','profit')}}<button>Link project</button></form>{% else %}<p>No unmatched investments.</p>{% endif %}</article>
+{% for p,t,r,days,status,progress in cards %}
+<article><div class="line"><h2>{{p.name}}</h2><span class="pill">{{status}}</span></div>
+{% if status!='Check link' %}
+<small>{{t.date}} → {{p.due}} {% if not r %} · {{days|abs}} days {{'overdue' if days<0 else 'remaining'}}{% endif %}</small>
+<progress max="100" value="{{progress}}"></progress>
+<p>Principal {{money(-t.amount)}} · Expected profit {{money(p.profit)}} · Expected payout {{money(p.profit-t.amount)}}</p>
+{% if r %}<b>Received {{money(r.amount)}}</b>{{r.date}} · Actual profit {{money(r.amount+t.amount)}}{% if r.amount+t.amount!=p.profit %} · Payout differs from plan{% endif %}
+{% else %}<form method="post">{{hidden('receipt','',t.id)}}<label>Completed income<select name="receipt" required><option value="">Choose payout</option>{% for c in credits if c.date>=t.date %}<option value="{{c.id}}">{{c.date}} · {{money(c.amount)}} · {{c.note or ''}} (#{{c.id}})</option>{% endfor %}</select></label><button>Mark received</button></form>{% endif %}
+<details><summary>Edit terms</summary><form method="post">{{hidden('project','',t.id)}}<label>Name<input name="name" value="{{p.name}}" required></label><label>Maturity<input type="date" name="due" value="{{p.due}}" required></label>{{field('Fixed profit','profit',p.profit)}}<button>Save</button></form></details>
+{% else %}The linked payment or receipt changed. Check your ledger and relink.{% endif %}
+{% if p.receipt_id %}<form method="post">{{hidden('undo','',p.principal_id)}}<button>Detach receipt</button></form>{% endif %}
+<form method="post" onsubmit="return confirm('Remove project and terms? Bank entries will stay.')">{{hidden('unlink','',p.principal_id)}}<button class="bad">Remove project</button></form></article>
+{% endfor %}
+{% endif %}
+{% if tab==3 %}
+<article><h2>Market value by statement date</h2><small>Each bar includes changes from both payments and investment performance. Select a bar to see its statement.</small>
+{% for n in funds %}{% set i=loop.index0 %}{% set history=values|selectattr('fund','equalto',i)|list %}
+{% if history %}<h2 style="margin-top:18px">{{n}}</h2>
+{% set high=[1,history|map(attribute='market')|max]|max %}
+<div class="scroll"><div style="min-width:{{history|length * 110}}px" class="bars">
+{% for v in history|reverse %}<a href="#s{{i}}-{{v.day}}">{{money(v.market)}}<i style="max-width:62px;background:{{colors[i]}};height:{{v.market*70/high}}%"></i>{{v.day}}</a>{% endfor %}
+</div></div>{% endif %}{% endfor %}</article>
+<article><h2>Valuation history</h2>
+{% for v in values %}<details id="s{{v.fund}}-{{v.day}}"><summary>{{v.day}} · {{funds[v.fund]}} · {{money(v.market)}}</summary>
+Units {{v.units}} · NAV {{v.nav}} · Cost {{money(v.cost)}} · Gain {{money(v.gain)}} · Cash {{money(v.cash)}} · Dividend {{money(v.dividend)}} · CIP {{v.cip if v.cip is not none else '—'}}
+<form method="post" onsubmit="return confirm('Delete this snapshot?')">{{hidden('remove',v.fund)}}<input type="hidden" name="day" value="{{v.day}}"><button class="bad">Delete snapshot</button></form></details>{% else %}No valuations yet.{% endfor %}</article>
+{% for group in rows %}<article><h2>{{funds[loop.index0]}}</h2>{{transactions(group)}}</article>{% endfor %}
+<article><h2>iHarvest ledger</h2>{% for p,t,r,days,status,progress in cards %}<p>{{p.name}} · {{status}} {% if t %}· {{t.date}} {{money(t.amount)}}{% endif %}{% if r %} · {{r.date}} {{money(r.amount)}}{% endif %}</p>{% endfor %}</article>
+<article><h2>Unmatched investments</h2>{{transactions(other)}}</article>
+{% endif %}
+</div>
+<script>
+(()=>{function reveal(){const el=document.getElementById(location.hash.slice(1));if(el && el.matches('.iv details'))el.open=true} reveal();window.addEventListener('hashchange',reveal)})();
+</script>
+{% endblock %}
