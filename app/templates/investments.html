@@ -92,39 +92,39 @@
 <div class="track axis"><i style="--c:{{'#c74762' if a<0 else color}};width:{{(a|abs)*50/profit.scale}}%;{{'right' if a<0 else 'left'}}:50%"></i></div>
 {% endif %}
 {% endmacro %}
-{% set partial=profit.missing or profit.unknown or profit.broken %}
+{% set partial=profit.missing or profit.broken %}
 {% if tab==4 %}
 <div class="summary">
-<article class="hero"><small>{{'Partial total' if partial else 'Total tracked profit'}}</small><b>{{money(profit.total if profit.available else none)}}</b><small>Latest fund figures + received project profit</small></article>
-<article><small>Unrealized fund gains</small><b>{{money(profit.gains if profit.missing<3 else none)}}</b><small>Still in your holdings</small></article>
-<article><small>Recorded dividends</small><b>{{money(profit.dividends if profit.missing+profit.unknown<3 else none)}}</b><small>Latest cumulative figures</small></article>
-<article><small>iHarvest profit</small><b>{{money(profit.realized)}}</b><small>Received less principal</small></article>
+<article class="hero"><small>{{'Expected profit · partial' if partial else 'Total expected profit'}}</small><b>{{money(profit.total if profit.available else none)}}</b><small>Mutual funds + open iHarvest projects</small></article>
+<article><small>Mutual fund profit</small><b>{{money(profit.gains if profit.missing<3 else none)}}</b><small>Market value less contributions</small></article>
+<article><small>Expected iHarvest profit</small><b>{{money(profit.expected)}}</b><small>Full fixed profit at maturity</small></article>
+<article><small>Received iHarvest profit</small><b>{{money(profit.realized)}}</b><small>Separate from expected profit</small></article>
 </div>
-{% if partial %}<div class="hint">Partial figures. {% if profit.missing %}Missing statements · {{profit.missing}}. {% endif %}{% if profit.unknown %}Blank dividends · {{profit.unknown}}. Enter 0 if none. {% endif %}{% if profit.broken %}Invalid project links · {{profit.broken}}. {% endif %} <a href="?tab=1#update">Update statements</a></div>{% endif %}
+{% if partial %}<div class="hint">Partial estimate. {% if profit.missing %}Funds missing a valuation or matching contributions · {{profit.missing}}. {% endif %}{% if profit.broken %}Invalid project links · {{profit.broken}}. {% endif %}<a href="?tab=1#update">Review statements</a></div>{% endif %}
 <article><div class="line"><h2>Profit by investment</h2><small>Loss ← 0 → Gain &nbsp; · &nbsp; BDT</small></div>
 {% for n in funds %}
 {% set i=loop.index0 %}{% set v=latest[i] %}{% set a=profit.funds[i] %}
 <div class="entry"><div class="line"><strong><i class="dot" style="--c:{{colors[i]}}"></i>{{n}}</strong>
-{% if v %}<b class="{{'loss' if a<0 else 'gain'}}">{{money(a)}}</b>{% else %}<a href="?tab=1#update">Add statement →</a>{% endif %}</div>
+{% if a is not none %}<b class="{{'loss' if a<0 else 'gain'}}">{{money(a)}}</b>{% else %}<a href="?tab=1#update">Review fund →</a>{% endif %}</div>
 {{result(a,colors[i])}}
-{% if v %}<small>{{v.day}} · Unrealized {{money(v.gain)}} · Dividends {{money(v.dividend)}}{% if rows[i] and rows[i][0].date>v.day %} · New payment since statement{% endif %}</small>{% endif %}</div>
+{% if v %}<small>{{v.day}} · Market {{money(v.market)}} − contributions {{money(profit.contributions[i])}}{% if rows[i] and rows[i][0].date>v.day %} · Later payments excluded until next valuation{% endif %}</small>{% endif %}</div>
 {% endfor %}
-<div class="line"><strong>Mutual funds subtotal</strong><strong>{{money(profit.gains+profit.dividends if profit.missing<3 else none)}}</strong></div>
+<div class="line"><strong>Mutual funds subtotal</strong><strong>{{money(profit.gains if profit.missing<3 else none)}}</strong></div>
 </article>
 <article><div class="line"><h2>iHarvest</h2><a href="?tab=2">Manage payouts →</a></div>
 {% for p,t,r,status,a in profit.projects %}
 <div class="entry"><div class="line"><strong>{{p.name}} · {{status}}</strong>{% if a is not none %}<b class="{{'loss' if a<0 else 'gain'}}">{{money(a)}}</b>{% endif %}</div>
 {{result(a,'#b97919')}}
-{% if a is not none %}<small>{{r.date}} · Payout {{money(r.amount)}} − principal {{money(-t.amount)}}</small>
-{% elif status!='Check link' %}<small>Due {{p.due}} · Expected profit {{money(p.profit)}} excluded until received</small>{% endif %}</div>
+{% if status=="Received" %}<small>{{r.date}} · Payout {{money(r.amount)}} − principal {{money(-t.amount)}}</small>
+{% elif status!='Check link' %}<small>Due {{p.due}} · Expected profit · Principal {{money(-t.amount)}} · Expected payout {{money(p.profit-t.amount)}}</small>{% endif %}</div>
 {% else %}<small>No linked projects yet.</small>{% endfor %}</article>
-<small>All-time figures from the latest statement for each fund. Enter cumulative dividends once per statement, including reinvested dividends only if your cost includes the reinvestment. Gains from sold fund units are not tracked. Project payouts count only after linking a receipt.</small>
+<small>Fund estimates compare market value with payments through each statement date. Cash, separate dividends and withdrawals are not included. Open projects include overdue payouts until marked received.</small>
 {% endif %}
 {% if tab==0 %}
 <div class="summary">
 <article class="hero"><small>Fund market value</small><b>{{money(market if complete else none)}}</b><small>{{'Excludes cash and iHarvest' if complete else 'Add all three valuations'}}</small></article>
 <article><small>Fund contributions</small><b>{{money(-(rows|sum(start=[])|sum(attribute='amount')))}}</b><small>All completed BBL payments matched</small></article>
-<article><small>{{'Partial profit' if partial else 'Tracked profit'}}</small><b>{{money(profit.total if profit.available else none)}}</b><a href="?tab=4">Profit breakdown →</a></article>
+<article><small>{{'Expected profit · partial' if partial else 'Expected profit'}}</small><b>{{money(profit.total if profit.available else none)}}</b><a href="?tab=4">Profit breakdown →</a></article>
 <article><small>Monthly SIP target</small><b>{{money(sip)}}</b><small>Three mutual funds</small></article>
 </div>
 <div class="grid pair">
@@ -147,7 +147,7 @@
 <div class="grid">{% for n in funds %}{% set i=loop.index0 %}{% set v=latest[i] %}
 <article style="border-top:4px solid {{colors[i]}}"><h2>{{n}}</h2><b>{{money(v.market if v else none)}}</b>
 <small>{{v.day if v else 'Awaiting statement'}} {% if v and rows[i] and rows[i][0].date>v.day %} · New payment since valuation{% endif %}</small>
-{% if v %}<p>Gain / loss &nbsp; {{money(v.gain)}}</p>{% endif %}
+{% if v %}<p>Expected profit &nbsp; {{money(profit.funds[i])}}</p>{% endif %}
 <small>Contributed · {{money(-(rows[i]|sum(attribute='amount')))}}</small>
 <small>Monthly SIP · {{money(target(i,today))}}</small>
 {% if tab==0 %}
