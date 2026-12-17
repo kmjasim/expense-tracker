@@ -15,7 +15,7 @@ from .models import Account, Category, TransactionBDT as Tx, TxnType
 bp = Blueprint("investments", __name__)
 FUNDS = ("EDGE AMC Growth Fund", "EDGE High Quality Income Fund", "IDLC Balanced Fund")
 TARGETS = (8000, 6000, 6000)
-TABS = ("Overview", "Mutual funds", "iHarvest", "History")
+TABS = ("Overview", "Mutual funds", "iHarvest", "History", "Profit")
 Money = db.Numeric(18, 2)
 
 
@@ -157,6 +157,26 @@ def change(uid, today, other, incomes):
         abort(400)
 
 
+def profit_summary(latest, cards):
+    """Only the latest cumulative figures count. Never add projected payouts."""
+    funds = [v.gain + (v.dividend or 0) if v else None for v in latest]
+    gains = sum(v.gain for v in latest if v)
+    dividends = sum(v.dividend for v in latest if v and v.dividend is not None)
+    projects = []
+    for project, tx, receipt, days, status, _ in cards:
+        actual = receipt.amount + tx.amount if status == "Received" else None
+        projects.append((project, tx, receipt, status, actual))
+    realized = sum(amount for *_, amount in projects if amount is not None)
+    amounts = funds + [amount for *_, amount in projects]
+    return dict(funds=funds, gains=gains, dividends=dividends, projects=projects,
+                realized=realized, total=gains + dividends + realized,
+                available=any(a is not None for a in amounts),
+                scale=max([abs(a) for a in amounts if a is not None] + [D("0.01")]),
+                missing=sum(v is None for v in latest),
+                unknown=sum(v is not None and v.dividend is None for v in latest),
+                broken=sum(status == "Check link" for _, _, _, status, _ in projects))
+
+
 @bp.route("/investments", methods=["GET", "POST"])
 @login_required
 def portfolio():
@@ -164,7 +184,7 @@ def portfolio():
     today = datetime.now(timezone(timedelta(hours=9))).date()
     token = session.setdefault("invest_token", secrets.token_hex(32))
     tab = request.args.get("tab", 0, type=int)
-    if tab not in range(4):
+    if tab not in range(len(TABS)):
         abort(404)
     year = request.args.get("year", today.year, type=int)
     if not 1900 <= year <= 9998:
@@ -213,9 +233,10 @@ def portfolio():
         progress = 0 if invalid else min(100, 100*(today-tx.date).days/(p.due-tx.date).days)
         cards.append((p, tx, receipt, days, status, progress))
     return render_template("investments.html", page_title="Investments", funds=FUNDS,
-        tabs=TABS, tab=tab, token=token, msg=session.pop("invest_msg", None), year=year,
+        profit=profit_summary(latest, cards), tabs=TABS, tab=tab, token=token, msg=session.pop("invest_msg", None), year=year,
         today=today, rows=rows, latest=latest, values=values, market=market,
         months=months, paid=paid, totals=totals, peak=max(max(totals),1), target=target,
         sip=sum(target(i,today) for i in range(3)), cards=cards,
         other=[t for k,t in other.items() if k not in linked],
         credits=[t for k,t in credits.items() if k not in used])
+

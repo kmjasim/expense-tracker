@@ -40,6 +40,31 @@
 .iv .dot{display:inline-block;height:10px;width:10px;background:var(--c);border-radius:50%;margin-right:6px}
 .iv summary{padding:5px 0}
 @media(max-width:950px){.iv .pair{grid-template-columns:1fr}.iv article{padding:13px}}
+
+.iv article{box-shadow:0 4px 14px #143d4806}
+.iv article.hero{background:radial-gradient(circle at 94% 0%,#207976 0,transparent 54%),#123944}
+.iv .hero b{font-size:clamp(24px,2.4vw,38px);margin:5px 0}
+.iv .hero a{color:white}
+.iv nav{background:#e9eff2;padding:5px;border-radius:13px;border:0;gap:3px}
+.iv nav a{flex:auto;text-align:center;border:0;border-radius:9px;padding:9px 7px}
+.iv nav .on{background:white;box-shadow:0 2px 5px #15334314}
+.iv .gain{color:#097660}.iv .loss{color:#b63150}
+.iv .track{height:9px;background:#edf2f5;border-radius:10px;position:relative;margin:12px 0}
+.iv .track i{display:block;height:100%;border-radius:10px;background:var(--c)}
+.iv .axis:before{content:"";position:absolute;left:50%;top:-3px;height:15px;border-left:1px solid #82949c}
+.iv .axis i{position:absolute}
+.iv .entry{border-top:1px solid var(--line);padding:17px 0 8px}
+.iv .entry strong{font-size:15px}
+.iv .entry b{font-size:19px}
+.iv .hint{background:#fff5dc;color:#77501b;padding:12px;border-radius:10px;margin-bottom:16px}
+.iv .summary{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:0 12px}
+.iv .summary article{display:flex;flex-direction:column;justify-content:center}
+.iv .summary b{line-height:1.25;margin:9px 0}
+.iv .summary .hero b{font-size:clamp(21px,2vw,31px)}
+.iv .summary small:first-child{font-weight:700}
+.iv .bars a:focus i{background:#123944}
+@media(max-width:1100px){.iv .summary{grid-template-columns:1fr 1fr}}
+@media(max-width:540px){.iv nav{gap:0}.iv nav a{font-size:11px;padding:10px 2px}.iv .summary{gap:0 8px}.iv .summary article{padding:12px;margin-bottom:9px}.iv .summary b,.iv .summary .hero b{font-size:17px}.iv small{font-size:11px}.iv .bars{gap:2px}.iv .bars a{font-size:10px}}
 </style>
 {% set colors=['#098775','#4577d4','#9362cc'] %}
 {% macro money(x) %}{{ '৳{:,.2f}'.format(x) if x is not none else '—' }}{% endmacro %}
@@ -59,14 +84,47 @@
 <div class="iv">
 <div class="line"><div><small>PERSONAL PORTFOLIO &nbsp; / &nbsp; BDT</small><h1>Investments</h1></div>
 <a class="pill" href="?tab=1#update">＋ Update valuation</a></div>
-<nav>{% for name in tabs %}<a class="{{'on' if tab==loop.index0}}" href="?tab={{loop.index0}}&year={{year}}">{{name}}</a>{% endfor %}</nav>
+<nav>{% for k in [0,4,1,2,3] %}<a class="{{'on' if tab==k}}" href="?tab={{k}}&year={{year}}">{{tabs[k]}}</a>{% endfor %}</nav>
 {% if msg %}<article role="status">{{msg}}</article>{% endif %}
 {% set complete=none not in latest %}
+{% macro result(a,color) %}
+{% if a is not none %}
+<div class="track axis"><i style="--c:{{'#c74762' if a<0 else color}};width:{{(a|abs)*50/profit.scale}}%;{{'right' if a<0 else 'left'}}:50%"></i></div>
+{% endif %}
+{% endmacro %}
+{% set partial=profit.missing or profit.unknown or profit.broken %}
+{% if tab==4 %}
+<div class="summary">
+<article class="hero"><small>{{'Partial total' if partial else 'Total tracked profit'}}</small><b>{{money(profit.total if profit.available else none)}}</b><small>Latest fund figures + received project profit</small></article>
+<article><small>Unrealized fund gains</small><b>{{money(profit.gains if profit.missing<3 else none)}}</b><small>Still in your holdings</small></article>
+<article><small>Recorded dividends</small><b>{{money(profit.dividends if profit.missing+profit.unknown<3 else none)}}</b><small>Latest cumulative figures</small></article>
+<article><small>iHarvest profit</small><b>{{money(profit.realized)}}</b><small>Received less principal</small></article>
+</div>
+{% if partial %}<div class="hint">Partial figures. {% if profit.missing %}Missing statements · {{profit.missing}}. {% endif %}{% if profit.unknown %}Blank dividends · {{profit.unknown}}. Enter 0 if none. {% endif %}{% if profit.broken %}Invalid project links · {{profit.broken}}. {% endif %} <a href="?tab=1#update">Update statements</a></div>{% endif %}
+<article><div class="line"><h2>Profit by investment</h2><small>Loss ← 0 → Gain &nbsp; · &nbsp; BDT</small></div>
+{% for n in funds %}
+{% set i=loop.index0 %}{% set v=latest[i] %}{% set a=profit.funds[i] %}
+<div class="entry"><div class="line"><strong><i class="dot" style="--c:{{colors[i]}}"></i>{{n}}</strong>
+{% if v %}<b class="{{'loss' if a<0 else 'gain'}}">{{money(a)}}</b>{% else %}<a href="?tab=1#update">Add statement →</a>{% endif %}</div>
+{{result(a,colors[i])}}
+{% if v %}<small>{{v.day}} · Unrealized {{money(v.gain)}} · Dividends {{money(v.dividend)}}{% if rows[i] and rows[i][0].date>v.day %} · New payment since statement{% endif %}</small>{% endif %}</div>
+{% endfor %}
+<div class="line"><strong>Mutual funds subtotal</strong><strong>{{money(profit.gains+profit.dividends if profit.missing<3 else none)}}</strong></div>
+</article>
+<article><div class="line"><h2>iHarvest</h2><a href="?tab=2">Manage payouts →</a></div>
+{% for p,t,r,status,a in profit.projects %}
+<div class="entry"><div class="line"><strong>{{p.name}} · {{status}}</strong>{% if a is not none %}<b class="{{'loss' if a<0 else 'gain'}}">{{money(a)}}</b>{% endif %}</div>
+{{result(a,'#b97919')}}
+{% if a is not none %}<small>{{r.date}} · Payout {{money(r.amount)}} − principal {{money(-t.amount)}}</small>
+{% elif status!='Check link' %}<small>Due {{p.due}} · Expected profit {{money(p.profit)}} excluded until received</small>{% endif %}</div>
+{% else %}<small>No linked projects yet.</small>{% endfor %}</article>
+<small>All-time figures from the latest statement for each fund. Enter cumulative dividends once per statement, including reinvested dividends only if your cost includes the reinvestment. Gains from sold fund units are not tracked. Project payouts count only after linking a receipt.</small>
+{% endif %}
 {% if tab==0 %}
-<div class="grid">
+<div class="summary">
 <article class="hero"><small>Fund market value</small><b>{{money(market if complete else none)}}</b><small>{{'Excludes cash and iHarvest' if complete else 'Add all three valuations'}}</small></article>
 <article><small>Fund contributions</small><b>{{money(-(rows|sum(start=[])|sum(attribute='amount')))}}</b><small>All completed BBL payments matched</small></article>
-<article><small>Unrealized gain / loss</small><b>{{money(latest|sum(attribute='gain') if complete else none)}}</b><small>Latest statement per fund</small></article>
+<article><small>{{'Partial profit' if partial else 'Tracked profit'}}</small><b>{{money(profit.total if profit.available else none)}}</b><a href="?tab=4">Profit breakdown →</a></article>
 <article><small>Monthly SIP target</small><b>{{money(sip)}}</b><small>Three mutual funds</small></article>
 </div>
 <div class="grid pair">
@@ -92,6 +150,12 @@
 {% if v %}<p>Gain / loss &nbsp; {{money(v.gain)}}</p>{% endif %}
 <small>Contributed · {{money(-(rows[i]|sum(attribute='amount')))}}</small>
 <small>Monthly SIP · {{money(target(i,today))}}</small>
+{% if tab==0 %}
+{% set goal=target(i,today) %}{% set ns=namespace(amount=0) %}
+{% for t in rows[i] if t.date.replace(day=1)==today.replace(day=1) %}{% set ns.amount=ns.amount-t.amount %}{% endfor %}
+<div class="track"><i style="--c:{{colors[i]}};width:{{[100,ns.amount*100/goal]|min if goal else 0}}%"></i></div>
+<small>{{today.strftime('%B')}} paid · {{money(ns.amount)}} · {{'Paused' if not goal else 'Target met' if ns.amount>=goal else 'Partial' if ns.amount else 'Pending'}}</small>
+{% endif %}
 {% if tab==0 %}<a href="?tab=1#fund{{i}}">View details →</a>{% else %}
 <div id="fund{{i}}">{% if v %}<p>{{v.units}} units × NAV {{v.nav}}</p>
 <small>Cost {{money(v.cost)}} · Cash {{money(v.cash)}}<br>Dividend {{money(v.dividend)}} · CIP units {{v.cip if v.cip is not none else '—'}}</small>
