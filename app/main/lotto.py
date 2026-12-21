@@ -1,255 +1,207 @@
-# app/routes/lotto.py
-from datetime import datetime
+"""Shared 6/45 results and private ticket records."""
+import csv
+import io
+import os
+import re
+import secrets
+from datetime import date, datetime, timedelta, timezone
 
-from flask import render_template, request
-from sqlalchemy import func
-from sqlalchemy.orm import aliased
+from flask import abort, current_app, redirect, render_template, request, session, url_for
+from flask_login import current_user, login_required
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
+from . import main
 from ..extensions import db
-from ..main import main
-from ..models import LottoDraw, LottoDrawNumber, LottoDrawStats, LottoGame
-from app.services.lotto_service import add_draw_from_form, generate_smart_picks
-from app.utils.helpers import get_page_title
+from ..models import (User, LottoGame, LottoDraw, LottoDrawNumber, LottoDrawStats,
+                      TransactionKRW, TxnType)
+from ..services.lotto_service import compute_draw_stats
+
+GAME = "Korea Lotto 6/45"
+HEADER = "round,date,n1,n2,n3,n4,n5,n6,bonus".split(",")
+START = date(2002, 12, 7)
 
 
-@main.route("/lotto-analyzer", methods=["GET", "POST"])
+class Ticket(db.Model):
+    __tablename__ = "lotto_private_ticket"
+    id = db.Column(db.Integer, primary_key=True)
+    owner = db.Column(db.Integer, index=True, nullable=False)
+    round_no = db.Column(db.Integer, nullable=False)
+    numbers = db.Column(db.String(24), nullable=False)
+    purchased = db.Column(db.Date)
+    cost = db.Column(db.BigInteger, nullable=False)
+    prize = db.Column(db.BigInteger, nullable=False)
+    expense = db.Column(db.Integer)
+
+
+class Limit(db.Model):
+    __tablename__ = "lotto_month_limit"
+    owner = db.Column(db.Integer, primary_key=True)
+    amount = db.Column(db.BigInteger, nullable=False)
+
+
+def setup():
+    if current_app.extensions.get("lotto_ready"):
+        return
+    with db.engine.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            conn.execute(text("SELECT pg_advisory_xact_lock(174130, 3022)"))
+        for model in (Ticket, Limit):
+            model.__table__.create(conn, checkfirst=True)
+    current_app.extensions["lotto_ready"] = True
+
+
+def integer(value, low=0, high=10**16):
+    if not re.fullmatch(r"[0-9]{1,17}", str(value)) or not low <= int(value) <= high:
+        raise ValueError("Check numeric fields and allowed ranges.")
+    return int(value)
+
+
+def parse(raw):
+    nums = sorted(integer(v, 1, 45) for v in re.split(r"[,\s]+", raw.strip()) if v)
+    if len(nums) != 6 or len(set(nums)) != 6:
+        raise ValueError("Enter six distinct numbers from 1 to 45.")
+    return nums
+
+
+def history(game):
+    out = {}
+    query = (db.session.query(LottoDraw.round_no, LottoDraw.draw_date, LottoDraw.bonus,
+                              LottoDrawNumber.num, LottoDrawNumber.is_bonus)
+             .outerjoin(LottoDrawNumber, LottoDraw.id == LottoDrawNumber.draw_id)
+             .filter(LottoDraw.game_id == game.id).order_by(LottoDraw.round_no, LottoDrawNumber.num))
+    for r, day, bonus, n, extra in query:
+        row = out.setdefault(r, dict(r=r, date=day.isoformat(), nums=[], bonus=bonus))
+        if extra:
+            row['bonus'] = n
+        elif n is not None:
+            row['nums'].append(n)
+    return out
+
+
+def import_draws(game, draws, today, bulk):
+    if bulk:
+        upload = request.files['csv'].stream.read(512001)
+        if len(upload) > 512000:
+            raise ValueError("CSV must be under 500 KB.")
+        reader = csv.reader(io.StringIO(upload.decode("utf-8-sig")), strict=True)
+        if next(reader, []) != HEADER:
+            raise ValueError("Use the exact header shown in Settings.")
+        rows = [row for row in reader if row]
+    else:
+        f = request.form
+        rows = [[f['round_no'], f['draw_date'], *parse(f['numbers']), f['bonus']]]
+    if not 1 <= len(rows) <= 2500:
+        raise ValueError("Supply 1 to 2,500 rows.")
+    new = {}
+    for line, row in enumerate(rows, 2):
+        try:
+            if len(row) != 9:
+                raise ValueError()
+            r = integer(row[0], 1, 10000)
+            d = date.fromisoformat(row[1])
+            nums = parse(' '.join(str(integer(n, 1, 45)) for n in row[2:8]))
+            bonus = integer(row[8], 1, 45)
+            if bonus in nums or d > today or d != START + timedelta(weeks=r-1):
+                raise ValueError()
+            if r in new or r in draws:
+                existing = new.get(r) or draws[r]
+                if (existing['nums'], existing['bonus'], existing['date']) != (nums, bonus, d.isoformat()):
+                    raise ValueError()
+                continue
+            new[r] = dict(nums=nums, bonus=bonus, date=d.isoformat())
+        except ValueError:
+            raise ValueError(f"Invalid or conflicting draw at CSV record {line}." if bulk else
+                             "Check round, Saturday date, unique bonus and existing results.") from None
+    draws.update(new)
+    for r, row in sorted(new.items()):
+        draw = LottoDraw(game_id=game.id, round_no=r, draw_date=date.fromisoformat(row['date']),
+                         bonus=row['bonus'], source='csv' if bulk else 'manual')
+        db.session.add(draw)
+        db.session.flush()
+        for i, n in enumerate(row['nums'] + [row['bonus']], 1):
+            db.session.add(LottoDrawNumber(draw_id=draw.id, num=n, position=i if i<7 else None, is_bonus=i==7))
+    affected = {r+j for r in new for j in range(3)}
+    if affected:
+        for r, key in db.session.query(LottoDraw.round_no, LottoDraw.id).filter(
+                LottoDraw.game_id == game.id, LottoDraw.round_no.in_(affected)):
+            stats = compute_draw_stats(draws[r]['nums'], game, draws.get(r-1, {}).get('nums'),
+                                       draws.get(r-2, {}).get('nums'))
+            db.session.merge(LottoDrawStats(draw_id=key, **stats))
+    return f"Added {len(new)} draws. Skipped {len(rows)-len(new)} identical records."
+
+
+def update_ticket(uid, today, expenses):
+    f = request.form
+    if f['action'] == 'limit':
+        db.session.merge(Limit(owner=uid, amount=integer(f['amount'])))
+        return "Monthly limit saved."
+    key = integer(f.get('id') or '0', 0, 2147483647)
+    ticket = Ticket.query.filter_by(id=key, owner=uid).first_or_404() if key else Ticket(owner=uid)
+    if f['action'] == 'delete' and key:
+        db.session.delete(ticket)
+        return "Ticket removed. Bank records unchanged."
+    if f['action'] != 'ticket':
+        abort(400)
+    ticket.round_no = integer(f['round'], 1, 10000)
+    ticket.numbers = ','.join(map(str, parse(f['numbers'])))
+    ticket.purchased = date.fromisoformat(f['purchased']) if f.get('purchased') else None
+    ticket.cost = ticket.prize = 0
+    ticket.expense = None
+    if ticket.purchased:
+        if ticket.purchased > today:
+            raise ValueError("Purchase date cannot be in the future.")
+        ticket.cost = integer(f['cost'], 1, 10**9)
+        ticket.prize = integer(f.get('prize') or '0')
+        if f.get('expense'):
+            tx = expenses.get(integer(f['expense']))
+            if not tx:
+                raise ValueError("Select a valid KRW expense.")
+            db.session.query(TransactionKRW.id).filter_by(id=tx.id, user_id=uid).with_for_update().one()
+            used = sum(t.cost for t in Ticket.query.filter_by(owner=uid, expense=tx.id) if t.id != key)
+            if used + ticket.cost > -tx.amount:
+                raise ValueError("Ticket costs exceed the linked bank payment.")
+            ticket.expense = tx.id
+    db.session.add(ticket)
+    return "Ticket saved." if ticket.purchased else "Saved as a practice pick."
+
+
+@main.route('/lotto-analyzer', methods=['GET','POST'])
+@login_required
 def lotto_analyzer():
-    message = None
-    ok = None
-    generated_picks = []
-
-    gen_window_selected = 100
-    gen_count_selected = 1
-
-    if request.method == "POST":
-        action = (request.form.get("action") or request.form.get("submit") or "").strip()
-
-        # 1) Smart generator
-        if action == "generate":
-            try:
-                gen_count_selected = int(request.form.get("gen_count", "1"))
-                gen_window_selected = int(request.form.get("gen_window", "100"))
-
-                # Keep the generator safe from accidental huge requests.
-                gen_count_selected = max(1, min(gen_count_selected, 20))
-                gen_window_selected = max(10, min(gen_window_selected, 5000))
-
-                generated_picks = generate_smart_picks(
-                    game_name="Korea Lotto 6/45",
-                    window=gen_window_selected,
-                    count=gen_count_selected,
-                )
-                ok = True
-                message = f"Generated {len(generated_picks)} pick set(s)."
-            except Exception as e:
-                ok = False
-                message = f"Generator error: {e}"
-
-        # 2) Manual add draw
-        else:
-            try:
-                round_no = int(request.form.get("round_no", "").strip())
-                draw_date = datetime.strptime(
-                    request.form.get("draw_date", "").strip(),
-                    "%Y-%m-%d",
-                ).date()
-
-                numbers_raw = request.form.get("numbers", "")
-                bonus_raw = request.form.get("bonus", "").strip()
-                bonus = int(bonus_raw) if bonus_raw else None
-
-                res = add_draw_from_form(
-                    round_no=round_no,
-                    draw_date=draw_date,
-                    numbers_raw=numbers_raw,
-                    bonus=bonus,
-                    game_name="Korea Lotto 6/45",
-                )
-
-                ok = res.ok
-                message = res.message
-
-            except Exception as e:
-                ok = False
-                message = f"Invalid input: {e}"
-
-    game = LottoGame.query.filter_by(name="Korea Lotto 6/45").first()
-
-    # --- Quick Analysis Window ---
-    selected_window = request.args.get("window", "50").strip()
-    try:
-        selected_window = int(selected_window)
-    except Exception:
-        selected_window = 50
-
-    selected_window = max(10, min(selected_window, 5000))
-
-    hot_numbers = []
-    cold_numbers = []
-    odd_even_dist = {}
-    low_high_dist = {}
-    top_pairs = []
-    analysis_draw_ids = []
-    analysis_draw_count = 0
-    total_draws = 0
-    latest_draw = None
-
-    if game:
-        total_draws = (
-            db.session.query(func.count(LottoDraw.id))
-            .filter(LottoDraw.game_id == game.id)
-            .scalar()
-            or 0
-        )
-
-        latest_draw = (
-            LottoDraw.query
-            .filter(LottoDraw.game_id == game.id)
-            .order_by(LottoDraw.round_no.desc())
-            .first()
-        )
-
-        analysis_draw_ids = [
-            x[0]
-            for x in (
-                db.session.query(LottoDraw.id)
-                .filter(LottoDraw.game_id == game.id)
-                .order_by(LottoDraw.round_no.desc())
-                .limit(selected_window)
-                .all()
-            )
-        ]
-        analysis_draw_count = len(analysis_draw_ids)
-
-    if analysis_draw_ids:
-        # Hot numbers: top 10 from main numbers only, excluding bonus.
-        hot_numbers = (
-            db.session.query(
-                LottoDrawNumber.num.label("num"),
-                func.count(LottoDrawNumber.num).label("cnt"),
-            )
-            .filter(
-                LottoDrawNumber.draw_id.in_(analysis_draw_ids),
-                LottoDrawNumber.is_bonus.is_(False),
-            )
-            .group_by(LottoDrawNumber.num)
-            .order_by(func.count(LottoDrawNumber.num).desc(), LottoDrawNumber.num.asc())
-            .limit(10)
-            .all()
-        )
-
-        # Cold numbers: bottom 10 from main numbers only, excluding bonus.
-        cold_numbers = (
-            db.session.query(
-                LottoDrawNumber.num.label("num"),
-                func.count(LottoDrawNumber.num).label("cnt"),
-            )
-            .filter(
-                LottoDrawNumber.draw_id.in_(analysis_draw_ids),
-                LottoDrawNumber.is_bonus.is_(False),
-            )
-            .group_by(LottoDrawNumber.num)
-            .order_by(func.count(LottoDrawNumber.num).asc(), LottoDrawNumber.num.asc())
-            .limit(10)
-            .all()
-        )
-
-        # Top pairs: main numbers only, within selected window.
-        n1 = aliased(LottoDrawNumber)
-        n2 = aliased(LottoDrawNumber)
-
-        top_pairs = (
-            db.session.query(
-                n1.num.label("a"),
-                n2.num.label("b"),
-                func.count(func.distinct(n1.draw_id)).label("cnt"),
-            )
-            .filter(
-                n1.draw_id.in_(analysis_draw_ids),
-                n2.draw_id.in_(analysis_draw_ids),
-                n1.draw_id == n2.draw_id,
-                n1.is_bonus.is_(False),
-                n2.is_bonus.is_(False),
-                n1.num < n2.num,
-            )
-            .group_by(n1.num, n2.num)
-            .order_by(
-                func.count(func.distinct(n1.draw_id)).desc(),
-                n1.num.asc(),
-                n2.num.asc(),
-            )
-            .limit(20)
-            .all()
-        )
-
-        stats_rows = (
-            db.session.query(LottoDrawStats)
-            .filter(LottoDrawStats.draw_id.in_(analysis_draw_ids))
-            .all()
-        )
-
-        for s in stats_rows:
-            odd_even_key = f"{s.odd_count}/{s.even_count}"
-            odd_even_dist[odd_even_key] = odd_even_dist.get(odd_even_key, 0) + 1
-
-            low_high_key = f"{s.low_count}/{s.high_count}"
-            low_high_dist[low_high_key] = low_high_dist.get(low_high_key, 0) + 1
-
-    # Sort distribution dictionaries by highest count first for a cleaner UI.
-    odd_even_dist = dict(sorted(odd_even_dist.items(), key=lambda item: item[1], reverse=True))
-    low_high_dist = dict(sorted(low_high_dist.items(), key=lambda item: item[1], reverse=True))
-
-    draws = []
-    if game:
-        draws = (
-            db.session.query(LottoDraw, LottoDrawStats)
-            .outerjoin(LottoDrawStats, LottoDrawStats.draw_id == LottoDraw.id)
-            .filter(LottoDraw.game_id == game.id)
-            .order_by(LottoDraw.round_no.desc())
-            .limit(30)
-            .all()
-        )
-
-    draw_ids = [draw.id for draw, _ in draws]
-    numbers_map = {draw_id: [] for draw_id in draw_ids}
-    bonus_map = {draw_id: None for draw_id in draw_ids}
-
-    if draw_ids:
-        rows = (
-            LottoDrawNumber.query
-            .filter(LottoDrawNumber.draw_id.in_(draw_ids))
-            .order_by(
-                LottoDrawNumber.draw_id.asc(),
-                LottoDrawNumber.is_bonus.asc(),
-                LottoDrawNumber.num.asc(),
-            )
-            .all()
-        )
-
-        for row in rows:
-            if row.is_bonus:
-                bonus_map[row.draw_id] = row.num
+    uid = current_user.id
+    token = session.setdefault('lotto_token', secrets.token_hex(24))
+    if request.method == 'POST' and not secrets.compare_digest(token.encode(), request.form.get('token','').encode()):
+        abort(403)
+    setup()
+    today = datetime.now(timezone(timedelta(hours=9))).date()
+    admin = str(uid) == (os.getenv('LOTTO_ADMIN_ID') or str(db.session.query(db.func.min(User.id)).scalar()))
+    game = LottoGame.query.filter_by(name=GAME).first()
+    draws = history(game) if game else {}
+    expenses = {t.id:t for t in db.session.query(TransactionKRW.id, TransactionKRW.date, TransactionKRW.amount, TransactionKRW.note).filter_by(user_id=uid, type=TxnType.expense,
+                is_deleted=False, is_pending=False).filter(TransactionKRW.amount<0).order_by(TransactionKRW.date.desc())}
+    if request.method == 'POST':
+        action = request.form['action']
+        shared = action in ('draw','csv')
+        try:
+            if shared:
+                if not admin:
+                    abort(403)
+                if not game:
+                    game = LottoGame(name=GAME)
+                    db.session.add(game)
+                    db.session.flush()
+                message = import_draws(game, draws, today, action=='csv')
             else:
-                numbers_map[row.draw_id].append(row.num)
-
-    return render_template(
-        "lotto/lotto_analyzer.html",
-        ok=ok,
-        message=message,
-        draws=draws,
-        numbers_map=numbers_map,
-        bonus_map=bonus_map,
-        top_pairs=top_pairs,
-        selected_window=selected_window,
-        hot_numbers=hot_numbers,
-        cold_numbers=cold_numbers,
-        odd_even_dist=odd_even_dist,
-        low_high_dist=low_high_dist,
-        generated_picks=generated_picks,
-        gen_window_selected=gen_window_selected,
-        gen_count_selected=gen_count_selected,
-        total_draws=total_draws,
-        latest_draw=latest_draw,
-        analysis_draw_count=analysis_draw_count,
-        page_title=get_page_title(),
-    )
+                message = update_ticket(uid, today, expenses)
+            db.session.commit()
+        except (IntegrityError, ValueError, csv.Error) as exc:
+            db.session.rollback()
+            message = str(exc) if type(exc) is ValueError else "Could not save. Check duplicate records and UTF-8 CSV format."
+        session['lotto_msg'] = message
+        return redirect(url_for('main.lotto_analyzer', _anchor='settings' if shared or action=='limit' else 'tickets'))
+    limit = db.session.get(Limit, uid)
+    tickets = Ticket.query.filter_by(owner=uid).order_by(Ticket.round_no.desc(), Ticket.id.desc()).all()
+    return render_template('lotto/lotto_analyzer.html', page_title='Lotto Analyzer', token=token,
+        today=today.isoformat(), admin=admin, message=session.pop('lotto_msg',None),
+        draws=list(draws.values()), tickets=tickets, expenses=expenses, budget=limit.amount if limit else 0)

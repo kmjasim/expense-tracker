@@ -1,0 +1,51 @@
+#lot{--ink:#17394a;--teal:#087669;--line:#dce7eb;margin:auto;max-width:1220px;color:var(--ink);font:14px/1.55 system-ui}
+#lot *{min-width:0;box-sizing:border-box}
+#lot h1,#lot h2{font-weight:720;letter-spacing:-.035em;margin:0 0 8px}
+#lot h1{font-size:30px}#lot h2{font-size:19px}
+#lot p,#lot small,#lot label{font-size:13px;color:#536c7a;margin:7px 0}
+#lot .lr,#lot nav,#lot .balls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#lot .lr{justify-content:space-between}
+#lot nav{margin:16px 0;background:#e9eff2;padding:5px;border-radius:13px;gap:4px}
+#lot nav a{flex:1 1 95px;text-align:center;text-decoration:none;font-weight:650;color:#48606d;padding:9px 3px;border-radius:9px}
+#lot nav .on{background:#fff;color:var(--teal);box-shadow:0 2px 4px #16324315}
+#lot article{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;margin:12px 0;overflow-wrap:anywhere}
+#lot .feature{background:radial-gradient(circle at 95% 120%,#197e77,transparent 56%),#143948;color:white;padding:26px}
+#lot .feature p{color:#cee6e8}
+#lot button,#lot input,#lot select{font:inherit;border-radius:9px;border:1px solid #cedde2;color:inherit;padding:9px 12px;max-width:100%;background:white}
+#lot label{display:block;font-weight:600}
+#lot label :is(input,select){display:block;width:100%;margin-top:4px}
+#lot button{background:var(--teal);color:white;border:0;font-weight:600;margin:6px 0}
+#lot button:hover{filter:brightness(.9)}
+#lot .light,#lot .feature button{background:#e5f4ef;color:#11635d}
+#lot button:disabled{opacity:.45}
+#lot .lg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:0 12px}
+#lot .lg strong{display:block;font-size:23px}
+#lot #charts{grid-template-columns:repeat(auto-fit,minmax(min(345px,100%),1fr))}
+#lot .balls{margin:12px 0}
+#lot .balls i{font-style:normal;font-weight:750;border-radius:50%;width:34px;aspect-ratio:1;display:grid;place-items:center;color:white;background:var(--h);box-shadow:inset 0 -3px #0001}
+#lot .feature i{width:54px;font-size:20px}
+#lot .balls .hit{outline:3px solid #52d9aa;outline-offset:1px}
+#lot .balls .miss{opacity:.45}
+#lot :is(#map,#pairs){display:grid;grid-template-columns:repeat(9,1fr);gap:5px;margin:14px 0}
+#lot .cell{padding:8px 0;margin:0;border-radius:8px;text-align:center;font-weight:700;color:var(--ink)}
+#lot .cell span{display:block;font-size:11px;font-weight:500}
+#lot .cell.sel{outline:2px solid #113447;outline-offset:1px}
+#lot .ticket,#lot .row2,#lot #detail{border-top:1px solid var(--line);padding:14px 0}
+#lot .bar{display:grid;grid-template-columns:85px 1fr auto;align-items:center;gap:7px;font-size:12px;margin:6px 0}
+#lot .bar i{height:10px;border-radius:4px;background:#189583}
+#lot summary{cursor:pointer;font-weight:650;color:var(--teal);padding:10px 0}
+#lot .scroll{overflow:auto}
+#lot table{width:100%;white-space:nowrap}
+#lot td,#lot th{padding:9px;border-bottom:1px solid var(--line)}
+#lot #coverage{font-size:12px;color:#526d78}
+#lot .warn{color:#b23937;font-weight:700}
+@media(max-width:620px){
+#lot article,#lot .feature{padding:13px}
+#lot .balls{gap:4px}
+#lot .balls i,#lot .feature i{width:min(9vw,34px);font-size:13px}
+#lot :is(#map,#pairs){grid-template-columns:repeat(5,1fr)}
+#lot nav a{flex-basis:29%;font-size:12px}
+#lot :is(#metrics,#totals){grid-template-columns:1fr 1fr;gap:6px}
+#lot .lg strong{font-size:18px}
+#lot .lg article{margin:4px 0}
+}
