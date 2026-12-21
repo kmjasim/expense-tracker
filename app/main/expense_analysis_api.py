@@ -2,10 +2,11 @@ from datetime import date, datetime, timedelta
 
 from flask import request, jsonify
 from flask_login import login_required, current_user
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import and_, or_, not_, func, cast, String
 
 from . import main
-from ..models import TransactionKRW, TransactionBDT, Account, Category
+from ..models import TransactionKRW, TransactionBDT, Account, Category, TxnType
 
 
 # --------------------------
@@ -120,14 +121,12 @@ def _base_query(txn_model, start_date, end_date, account_id=None, category_id=No
 
 
 def _apply_expense_rules(query, txn_model, include_fees=True, include_transfers=False, include_settlements=False):
-    query = query.filter(txn_model.amount < 0)
-
-    if not include_settlements:
-        query = query.filter(not_(_settlement_filter(txn_model)))
-
+    eligible = spending(txn_model)
+    if include_settlements:
+        eligible = or_(eligible, and_(txn_model.amount < 0, _settlement_filter(txn_model)))
+    query = query.filter(eligible)
     if not include_transfers:
-        query = query.filter(not_(_type_contains(txn_model, "transfer")))
-        query = query.filter(not_(_internal_or_self_transfer_filter(txn_model)))
+        query = query.filter(txn_model.type.in_([TxnType.expense, TxnType.fee]))
 
     if not include_fees:
         query = query.filter(not_(_type_contains(txn_model, "fee")))
@@ -537,7 +536,7 @@ def api_expense_analysis():
 
     include_pending = _parse_bool(request.args.get("include_pending"), False)
     include_fees = _parse_bool(request.args.get("include_fees"), True)
-    include_transfers = _parse_bool(request.args.get("include_transfers"), False)
+    include_transfers = _parse_bool(request.args.get("include_transfers"), True)
     include_settlements = _parse_bool(request.args.get("include_settlements"), False)
 
     txn_model = TransactionKRW if currency == "KRW" else TransactionBDT
@@ -684,7 +683,7 @@ def api_expense_analysis_category_transactions():
 
         include_pending = _parse_bool(request.args.get("include_pending"), False)
         include_fees = _parse_bool(request.args.get("include_fees"), True)
-        include_transfers = _parse_bool(request.args.get("include_transfers"), False)
+        include_transfers = _parse_bool(request.args.get("include_transfers"), True)
         include_settlements = _parse_bool(request.args.get("include_settlements"), False)
 
         txn_model = TransactionKRW if currency == "KRW" else TransactionBDT

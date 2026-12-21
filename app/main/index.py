@@ -85,7 +85,7 @@ def index():
     else:
         savings["delta_pct_fmt"] = "Saved —"
         savings["badge_class"] = "bg-secondary-subtle text-secondary"
-    fs = get_finance_score(current_user.id, year=today.year, month=today.month) 
+    fs = get_finance_score(current_user.id, year=year, month=month, currency=currency)
     today = date.today() 
     # --- BDT widget: read balances directly from Account.initial_balance ---
     bdt_accounts = (

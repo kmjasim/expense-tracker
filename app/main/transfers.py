@@ -6,6 +6,7 @@ from flask import render_template, request, redirect, url_for
 from flask_login import login_required, current_user
 
 from ..main import main
+from ..services.finance.ledger import lock_owner
 from ..extensions import db
 from ..models import (
     Account, AccountType, Currency, Recipient,
@@ -35,7 +36,7 @@ def _parse_amount(s: str) -> Decimal:
         amt = Decimal((s or "").strip())
     except InvalidOperation:
         raise ValueError("Invalid amount")
-    if amt <= 0:
+    if not amt.is_finite() or amt <= 0 or amt >= 10**12 or amt != amt.quantize(Decimal('.01')):
         raise ValueError("Amount must be greater than 0")
     return amt
 
@@ -84,12 +85,6 @@ def transfers_page():
 
     recipients = (
         db.session.query(Recipient)
-        .filter(Recipient.user_id == uid)
-        .order_by(Recipient.is_favorite.desc(), Recipient.name.asc())
-        .all()
-    )
-    recipients = (
-        db.session.query(Recipient)
         .filter(Recipient.user_id == current_user.id)
         .order_by(Recipient.is_favorite.desc(), Recipient.name.asc())
         .all()
@@ -110,6 +105,7 @@ def transfers_page():
 @main.route("/transfers/domestic", methods=["POST"], endpoint="transfers_domestic")
 @login_required
 def transfers_domestic():
+    lock_owner(current_user.id)
     uid = current_user.id
     from_id   = request.form.get("from_account_id", type=int)
     to_id     = request.form.get("to_account_id", type=int)
@@ -131,6 +127,8 @@ def transfers_domestic():
     if direction == "in" and not (dst or src):
         return redirect(url_for("main.transfers_page", warning="Select a destination account"))
 
+    if direction not in ("in","out") or (to_id and not dst) or (src and src == dst and direction == "out"):
+        return redirect(url_for("main.transfers_page", warning="Check the source and destination accounts"))
     # No credit accounts allowed for transfers (matches UI)
     for acc in filter(None, [src, dst]):
         if acc.type == AccountType.credit:
@@ -152,6 +150,12 @@ def transfers_domestic():
 
     gid = str(uuid4())
 
+    if direction == "out" and request.form.get("local_recipient_is_self") and not dst:
+        return redirect(url_for("main.transfers_page", warning="Choose your receiving account"))
+    if direction == "out" and dst:
+        rec_id_final, rec_name_final = None, "Self"
+    if direction == "out" and not dst and not rec_name_final:
+        rec_name_final = "External recipient"
     # ---- Balance updates + history rows ----
     if direction == "out":
         # overdraft guard on source
@@ -197,6 +201,7 @@ def transfers_domestic():
 @main.route("/transfers/international", methods=["POST"], endpoint="transfers_international")
 @login_required
 def transfers_international():
+    lock_owner(current_user.id)
     uid = current_user.id
 
     try:
@@ -229,6 +234,10 @@ def transfers_international():
     rec = db.session.query(Recipient).filter_by(user_id=uid, id=rec_id).first() if rec_id else None
     rec_id_final = rec.id if rec else None
     rec_name_final = rec.name if rec else rec_name_override
+    if is_self:
+        rec_id_final, rec_name_final = None, "Self"
+    elif not rec_name_final:
+        rec_name_final = "External recipient"
     service_name = (request.form.get("service_name") or "").strip() or None
     note = (request.form.get("note") or "").strip()
 

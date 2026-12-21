@@ -70,7 +70,7 @@ def csv_export(insight,f):
         write([label for _,label in PAYMENT]+['Review reason'])
         for e in insight['events']:write([e[k] for k,_ in PAYMENT]+['; '.join(e['issues'])])
     else:
-        write(['Spending includes outgoing transfers and BDT payouts to external recipients; own-account credits are not earned income. Card settlements are excluded.' if f['mode']=='overview' else 'Transfers and card settlements are excluded from category spending.'])
+        write(['Spending counts transfers to others once in the sending currency. Transfers between your accounts are excluded. Card settlements are excluded.' if f['mode']=='overview' else 'Transfers and card settlements are excluded from category spending.'])
         write([]);write(['Month','Income','Spending before refunds','Refunds','Net spending'])
         for m in insight['months']:write([m[k] for k in ('month','income','spending','refunds','net_spending')])
         write([]);write(['Category','Spending before refunds','Refunds','Net spending','Records'])
@@ -215,7 +215,7 @@ def pdf_export(insight, f):
             cards([('Net spending', totals['spending'], cur + ' | selected category including children', True),
                    ('Spending before refunds', totals['gross'], cur + ' | expenses and fee transactions', False),
                    ('Refunds', totals['refunds'], cur + ' | card settlements excluded', False)])
-        note = ('Spending includes outgoing transfers and BDT payouts to external recipients. Own-account credits are not earned income. Card repayments are excluded.' if f['mode']=='overview' else 'Transfers and card repayments are excluded. Net spending includes purchases and fees minus purchase refunds.')
+        note = ('Spending counts transfers to others once in the sending currency. Transfers between your accounts are excluded. Card repayments are excluded.' if f['mode']=='overview' else 'Transfers and card repayments are excluded. Net spending includes purchases and fees minus purchase refunds.')
     story.extend([Spacer(0, 9), p(note, small)])
     for warning in insight['warnings']:
         warning_box = Table([[p('REVIEW NOTICE  |  ' + warning, small)]], colWidths=[doc.width])

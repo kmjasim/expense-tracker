@@ -14,75 +14,7 @@
 {% endblock %}
 
 {% block extra_css %}
-<style>
-
-.transfers-page{--tf-text:#173543;--tf-muted:#71828d;--tf-border:#e2e9ee;--tf-brand:#168b7d;--tf-soft:#f4f8f6;--tf-card-solid:#fff;color:var(--tf-text);max-width:1480px;margin:auto;padding:4px 8px 24px;min-width:0}
-.transfers-page *{box-sizing:border-box}
-.transfers-page .transfer-hero{padding:8px 0 22px;background:none;border:0;box-shadow:none}
-.transfers-page .hero-eyebrow,.transfers-page .section-kicker,.transfers-page .mini-label{font-size:10px;letter-spacing:.14em;font-weight:700;text-transform:uppercase;color:var(--tf-brand)}
-.transfers-page .hero-title{font-size:32px;font-weight:750;letter-spacing:-.035em;line-height:1.25;margin:7px 0 9px}
-.transfers-page .hero-copy{font-size:13px;color:var(--tf-muted);max-width:650px;line-height:1.7;margin:0}
-.transfers-page .hero-chip-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
-.transfers-page .hero-chip{display:inline-flex;gap:6px;align-items:center;background:#eef7f3;border:1px solid #dcece5;border-radius:6px;padding:6px 9px;font-size:10px;color:#417b6f;font-weight:600}
-.transfers-page .tf-help{background:#173b43;color:#c0dcdb;border-radius:13px;padding:20px;font-size:11px;line-height:1.8}
-.transfers-page .tf-help strong{display:block;color:#fff;font-size:14px;margin-bottom:6px}
-.transfers-page .transfer-layout-stack{display:grid;gap:22px}
-.transfers-page .glass-card{background:#fff;border:1px solid var(--tf-border);border-radius:15px;box-shadow:none;min-width:0}
-.transfers-page .transfer-card{overflow:hidden}
-.transfers-page .transfer-card-head,.transfers-page .recipient-card-head{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:23px;border-bottom:1px solid var(--tf-border)}
-.transfers-page .transfer-card-head h2,.transfers-page .recipient-card-head h2{font-size:18px;font-weight:700;margin:5px 0 0;letter-spacing:-.02em}
-.transfers-page .transfer-card-head p,.transfers-page .recipient-card-head p{font-size:11px;color:var(--tf-muted);margin:7px 0 0}
-.transfers-page .tabbar{display:flex;gap:4px;padding:4px;border:1px solid var(--tf-border);border-radius:9px;background:#f4f8f6;flex-shrink:0}
-.transfers-page .tab-btn{border:0;background:transparent;color:#71828d;padding:11px 16px;border-radius:6px;font-size:12px;font-weight:650;white-space:nowrap}
-.transfers-page .tab-btn.active{background:#168b7d;color:white;box-shadow:0 2px 5px #168b7d22}
-.transfers-page .tab-panel{display:none;padding:23px}
-.transfers-page .tab-panel.show{display:block}
-.transfers-page .form-flow{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:18px;align-items:start}
-.transfers-page .form-section{border:1px solid var(--tf-border);border-radius:12px;padding:20px;background:white;min-width:0}
-.transfers-page .form-section:first-child{grid-row:span 3;background:#fafcfb}
-.transfers-page .form-section:not(:first-child){grid-column:2}
-.transfers-page .section-title{display:flex;align-items:center;gap:9px;font-weight:650;font-size:13px;margin-bottom:18px;color:var(--tf-text)}
-.transfers-page .section-title.small{font-size:11px;margin-bottom:12px}
-.transfers-page .step-dot{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#e7f4ee;color:#168b7d;font-size:11px;font-weight:750;flex-shrink:0}
-.transfers-page .account-rail{padding:0;border:0;min-width:0;background:transparent}
-.transfers-page .rail{display:flex;flex-direction:column;gap:10px;max-height:540px;overflow-y:auto;overflow-x:hidden;padding:3px;min-width:0}
-.transfers-page .account-card{position:relative;display:flex;flex-direction:column;border:1px solid var(--tf-border);background:white;border-radius:11px;padding:15px 17px;min-width:0;flex:0 0 auto;cursor:pointer;color:var(--tf-text);transition:border-color .15s,background .15s}
-.transfers-page .account-card:hover{border-color:#83bfb3;background:#f7fcf9}
-.transfers-page .account-card.selected{border-color:#168b7d;background:linear-gradient(110deg,#eaf7f1,#fff);box-shadow:inset 3px 0 #168b7d}
-.transfers-page .account-card.selected::after{content:'✓';position:absolute;right:14px;top:14px;width:19px;height:19px;border-radius:50%;background:#168b7d;color:#fff;font-size:11px;display:grid;place-items:center}
-.transfers-page .account-card .brand{font-size:9px;color:#168b7d;letter-spacing:.08em;font-weight:700;align-self:flex-start;padding:4px 7px;background:#eaf6ef;border-radius:5px;max-width:calc(100% - 30px)}
-.transfers-page .account-card .balance{font-size:22px;font-weight:700;letter-spacing:-.025em;margin-top:9px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.transfers-page .account-card .detail{font-size:11px;color:var(--tf-muted);margin-top:5px;overflow-wrap:anywhere}
-.transfers-page .account-card.disabled{opacity:.4;cursor:not-allowed}
-.transfers-page .account-card.d-none{display:none!important}
-.transfers-page .form-control,.transfers-page .form-select{min-height:43px;border:1px solid #dce5e9;border-radius:8px;font-size:13px;background:#fff;color:var(--tf-text)}
-.transfers-page .form-control:focus,.transfers-page .form-select:focus{border-color:#168b7d;box-shadow:0 0 0 3px #168b7d18}
-.transfers-page .form-label{font-size:11px;font-weight:650;margin-bottom:7px;color:#526977}
-.transfers-page .input-icon-wrap{position:relative}
-.transfers-page .input-icon-wrap>i{position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:13px;color:#81948c;pointer-events:none}
-.transfers-page .input-icon-wrap .form-control,.transfers-page .input-icon-wrap .form-select{padding-left:34px}
-.transfers-page .smart-toggle{display:flex;gap:11px;align-items:flex-start;border:1px solid #dcece5;border-radius:9px;background:#f3f9f5;padding:14px}
-.transfers-page .smart-toggle label{font-size:12px;font-weight:650}
-.transfers-page .smart-toggle p{font-size:10px;line-height:1.7;color:var(--tf-muted);margin:4px 0 0}
-.transfers-page .form-check-input:checked{background-color:#168b7d;border-color:#168b7d}
-.transfers-page .accordion-item{border:1px solid var(--tf-border);border-radius:9px!important;overflow:hidden;background:white}
-.transfers-page .accordion-button{font-size:11px;font-weight:650;background:#f8fbf9;color:var(--tf-text);box-shadow:none;padding:14px}
-.transfers-page .accordion-body{padding:14px}
-.transfers-page .actions{display:flex;justify-content:flex-end;gap:9px;grid-column:1/-1;border-top:1px solid var(--tf-border);padding-top:18px}
-.transfers-page .actions .btn{padding:11px 17px;font-size:12px;border-radius:8px;font-weight:600;box-shadow:none}
-.transfers-page .actions .btn-primary{background:#168b7d;border-color:#168b7d;color:white}
-.transfers-page .actions .btn-light{background:#fff;border:1px solid #dce5e9;color:#526977}
-.transfers-page .recipient-body{padding:20px;min-width:0}
-.transfers-page .recipient-body .card{box-shadow:none;transform:none;border:0}
-.transfers-page .recipient-body .btn{font-size:12px;border-radius:7px}
-.transfers-page .recipient-body .table-responsive{overflow-x:auto}
-.transfers-page .empty-help{font-size:11px;color:var(--tf-muted)}
-.transfers-page :focus-visible{outline:3px solid #8ccbc2;outline-offset:3px}
-@media(max-width:991px){.transfers-page .form-flow{grid-template-columns:1fr}.transfers-page .form-section:first-child{grid-row:auto}.transfers-page .form-section:not(:first-child){grid-column:auto}.transfers-page .rail{max-height:320px}.transfers-page .transfer-card-head{align-items:flex-start;flex-direction:column}.transfers-page .hero-title{font-size:28px}}
-@media(max-width:575px){.transfers-page{padding:0 0 24px}.transfers-page .tab-panel,.transfers-page .transfer-card-head,.transfers-page .recipient-card-head,.transfers-page .recipient-body{padding:17px}.transfers-page .form-section{padding:16px}.transfers-page .tabbar{width:100%}.transfers-page .tab-btn{flex:1;padding:11px 9px;font-size:11px}.transfers-page .hero-title{font-size:27px}.transfers-page .actions{flex-wrap:wrap}.transfers-page .actions .btn{flex:1}.transfers-page .recipient-card-head{flex-direction:column;align-items:flex-start}}
-@media(prefers-reduced-motion:reduce){.transfers-page .account-card{transition:none}}
-
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages/transfers-0.css') }}">
 {% endblock %}
 
 {% block content %}

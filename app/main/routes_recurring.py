@@ -1,5 +1,6 @@
 # routes_recurring.py (or inside your existing blueprint file)
 from ..main import main
+from ..services.finance.ledger import lock_owner
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from flask import request, redirect, url_for, render_template
@@ -9,7 +10,7 @@ from ..models import Category  # adjust import path
 
 from ..extensions import db
 from ..models import Account, TxnType, RecurringRule, RecurringFrequency
-from ..services.recurring import run_due_rules_for_user
+from ..services.recurring import run_due_rules_for_user, seoul_today
 def _category_options_breadcrumb(user_id: int):
     """Return list of dicts: {'id': int, 'path': 'Parent / Child / Subchild'}."""
     cats = Category.query.filter_by(user_id=user_id).all()
@@ -69,7 +70,7 @@ def recurring_create():
             amount = Decimal(amount_str)
         except InvalidOperation:
             return redirect(url_for("main.recurring_page", warning="Invalid amount"))
-        if amount <= 0:
+        if not amount.is_finite() or amount <= 0 or amount >= 10**12 or amount != amount.quantize(Decimal('.01')):
             return redirect(url_for("main.recurring_page", warning="Amount must be > 0"))
 
         try:
@@ -98,6 +99,13 @@ def recurring_create():
         except ValueError:
             return redirect(url_for("main.recurring_page", warning="Invalid frequency"))
 
+        if category_id and not Category.query.filter_by(user_id=current_user.id,id=category_id).first():
+            return redirect(url_for("main.recurring_page", warning="Invalid category"))
+        if (ttype not in (TxnType.expense, TxnType.income, TxnType.fee)
+                or (account.type.value == 'credit' and ttype == TxnType.income)
+                or every_n < 1 or (dom is not None and not 1 <= dom <= 31)
+                or (end_date and end_date < start_date)):
+            return redirect(url_for("main.recurring_page", warning="Check the payment type and schedule"))
         rule = RecurringRule(
             user_id=current_user.id,
             account_id=account.id,
@@ -125,6 +133,7 @@ def recurring_create():
 @main.route("/recurring/<int:rid>/toggle", methods=["POST"], endpoint="recurring_toggle")
 @login_required
 def recurring_toggle(rid):
+    lock_owner(current_user.id)
     rule = db.session.get(RecurringRule, rid)
     if not rule or rule.user_id != current_user.id:
         return redirect(url_for("main.recurring_page", warning="Rule not found"))
@@ -135,6 +144,7 @@ def recurring_toggle(rid):
 @main.route("/recurring/<int:rid>/delete", methods=["POST"], endpoint="recurring_delete")
 @login_required
 def recurring_delete(rid):
+    lock_owner(current_user.id)
     rule = db.session.get(RecurringRule, rid)
     if not rule or rule.user_id != current_user.id:
         return redirect(url_for("main.recurring_page", warning="Rule not found"))
@@ -147,7 +157,7 @@ def recurring_delete(rid):
 @login_required
 def recurring_run_now():
     from datetime import date
-    today = date.today()
+    today = seoul_today()
     # Only for the current user? or all users?
     # If you want ALL users, call the scheduler helper instead (requires app context).
     summary = run_due_rules_for_user(current_user.id, today=today)

@@ -9,6 +9,7 @@ from sqlalchemy import case,func
 from ..extensions import db
 from ..models import TransactionKRW, TransactionBDT, Currency, AccountType, Account
 from . import main
+from ..services.finance.ledger import lock_owner
 # ---------------------------
 # Accounts (CREATE) — input is "desired current balance"
 # ---------------------------
@@ -33,6 +34,8 @@ def account_create():
     except ValueError:
         return redirect(url_for("main.payments_page", warning="Invalid type/currency"))
 
+    if name == "External (BDT)":
+        return redirect(url_for("main.payments_page", warning="Reserved account"))
     # Parse numbers
     try:
         desired_balance = Decimal(init_str or "0").quantize(Decimal("0.01"))
@@ -55,39 +58,10 @@ def account_create():
         is_active=is_active,
     )
     db.session.add(acc)
-    db.session.commit()  # acc.id available
-
-    # Credit cards: set available limit now; no balance math
     if type_enum == AccountType.credit:
         acc.credit_limit = desired_limit
-        db.session.commit()
-        return redirect(url_for("main.payments_page"))
-
-    # Non-credit: set initial_balance so displayed == desired
-    # displayed = initial_balance + sum(txns)
-    if currency_enum == Currency.KRW:
-        txn_sum = (
-            db.session.query(func.coalesce(func.sum(TransactionKRW.amount), 0))
-            .filter(
-                TransactionKRW.user_id == current_user.id,
-                TransactionKRW.account_id == acc.id,
-                TransactionKRW.is_deleted.is_(False),
-            )
-            .scalar()
-        )
     else:
-        txn_sum = (
-            db.session.query(func.coalesce(func.sum(TransactionBDT.amount), 0))
-            .filter(
-                TransactionBDT.user_id == current_user.id,
-                TransactionBDT.account_id == acc.id,
-                TransactionBDT.is_deleted.is_(False),
-            )
-            .scalar()
-        )
-
-    txn_sum = Decimal(txn_sum or 0).quantize(Decimal("0.01"))
-    acc.initial_balance = (desired_balance - txn_sum).quantize(Decimal("0.01"))
+        acc.initial_balance = desired_balance
     db.session.commit()
 
     return redirect(url_for("main.payments_page"))
@@ -100,6 +74,7 @@ def account_create():
 @main.route("/accounts/update", methods=["POST"], endpoint="account_update")
 @login_required
 def account_update():
+    lock_owner(current_user.id)
     acc_id = request.form.get("id", type=int)
     acc = db.session.get(Account, acc_id)
     if not acc or acc.user_id != current_user.id:
@@ -112,6 +87,11 @@ def account_update():
     init_str = (request.form.get("initial_balance") or "").strip()
     is_active = bool(request.form.get("is_active"))
 
+    if acc.name == 'External (BDT)' or name == 'External (BDT)':
+        return redirect(url_for("main.payments_page", warning="Reserved account"))
+    if currency != acc.currency.value or (acc_type == 'credit') != (acc.type == AccountType.credit):
+        if any(m.query.filter_by(account_id=acc.id).first() for m in (TransactionKRW, TransactionBDT)):
+            return redirect(url_for("main.payments_page", warning="Create a new account to preserve history"))
     if name:
         acc.name = name
     acc.currency = Currency(currency)
@@ -124,37 +104,10 @@ def account_update():
         try:
             desired = Decimal(init_str).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         except InvalidOperation:
-            # ignore bad input; keep previous initial_balance
-            db.session.commit()
+            db.session.rollback()
             return redirect(url_for("main.payments_page", warning="Invalid initial balance"))
 
-        # Sum current (non-deleted) transactions for THIS account/user
-        curr_code = getattr(acc.currency, "value", str(acc.currency))
-        if curr_code == "KRW":
-            txn_sum = (
-                db.session.query(func.coalesce(func.sum(TransactionKRW.amount), 0))
-                .filter(
-                    TransactionKRW.user_id == current_user.id,
-                    TransactionKRW.account_id == acc.id,
-                    TransactionKRW.is_deleted.is_(False),
-                )
-                .scalar()
-            )
-        else:
-            txn_sum = (
-                db.session.query(func.coalesce(func.sum(TransactionBDT.amount), 0))
-                .filter(
-                    TransactionBDT.user_id == current_user.id,
-                    TransactionBDT.account_id == acc.id,
-                    TransactionBDT.is_deleted.is_(False),
-                )
-                .scalar()
-            )
-
-        txn_sum = Decimal(txn_sum or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-        # Set stored initial_balance so that: initial_balance + txn_sum == desired
-        acc.initial_balance = (desired - txn_sum).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        acc.initial_balance = desired
 
     db.session.commit()
     return redirect(url_for("main.payments_page"))
@@ -166,10 +119,11 @@ def account_update():
 @main.route("/accounts/delete", methods=["POST"], endpoint="account_delete")
 @login_required
 def account_delete():
+    lock_owner(current_user.id)
     acc_id = request.form.get("id", type=int)
     acc = db.session.get(Account, acc_id)
     if acc and acc.user_id == current_user.id:
-        db.session.delete(acc)
+        acc.is_active = False  # preserve ledger history
         db.session.commit()
     return redirect(url_for("main.payments_page"))
 

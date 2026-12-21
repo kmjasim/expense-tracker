@@ -1,0 +1,157 @@
+from datetime import date
+import unittest
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.dialects.postgresql import JSONB
+from app import create_app
+from app.extensions import db
+from app.models import (User, Account, TransactionKRW as K, TransactionBDT as B,
+                        RecurringRule, RecurringExecution)
+from app.services.finance.rules import spending
+from app.services.recurring import run_due_rules_for_user
+
+
+@compiles(JSONB, 'sqlite')
+def as_json(*args, **kw):
+    return 'JSON'
+
+
+class Ledger(unittest.TestCase):
+    def setUp(self):
+        app = create_app(dict(TESTING=True, SQLALCHEMY_ENGINE_OPTIONS={}, SECRET_KEY='tests',
+                              SQLALCHEMY_DATABASE_URI='sqlite://'))
+        ctx = app.app_context()
+        ctx.push()
+        self.addCleanup(ctx.pop)
+        db.create_all()
+        db.session.add(User(id=1, email='test@example.org', name='Test', password_hash='x'))
+        for i, name in enumerate(['Bank', 'BBL', 'External (BDT)', 'Cash'], 1):
+            db.session.add(Account(id=i, name=name, user_id=1, type='bank',
+                                   currency='KRW' if i == 1 else 'BDT', is_active=i != 3,
+                                   initial_balance=50000))
+        self.day = date.today()
+        for model, key, account, amount, group, who in [
+            (K,1,1,-10000,'a','Self'), (B,1,2,850,'a','Self'),
+            (K,2,1,-20000,'b','Family'), (B,2,3,1700,'b','Family'),
+            (B,3,2,-450,'c','Family'), (B,4,2,-120,'d',None), (B,5,4,120,'d',None)]:
+            db.session.add(model(id=key, user_id=1, account_id=account, amount=amount,
+                                 transfer_group_id=group, recipient_name=who, date=self.day,
+                                 type='transfer_international' if group in 'ab' else 'transfer_domestic'))
+        db.session.commit()
+        self.c = app.test_client()
+        with self.c.session_transaction() as s:
+            s['_user_id'] = '1'
+            s['_csrf'] = 'test'
+
+    def post(self, url, **fields):
+        return self.c.post(url, data=dict(csrf_token='test', **fields))
+
+    def test_spending(self):
+        self.assertEqual([r.id for r in K.query.filter(spending(K))], [2])
+        self.assertEqual([r.id for r in B.query.filter(spending(B))], [3])
+
+    def test_edit_balance(self):
+        self.post('/accounts/update', id=2, initial_balance='350', is_active='on')
+        self.assertEqual(db.session.get(Account, 2).initial_balance, 350)
+
+    def test_visibility(self):
+        url = '/transactions/KRW/1/'
+        self.assertEqual(self.c.post(url+'delete').status_code, 400)
+        for action in ('delete', 'delete', 'restore'):
+            self.post(url+action)
+            deleted = action == 'delete'
+            self.assertEqual(db.session.get(B,1).is_deleted, deleted)
+            self.assertEqual(db.session.get(Account,2).initial_balance, 49150 if deleted else 50000)
+            self.assertEqual(db.session.get(Account,1).initial_balance, 60000 if deleted else 50000)
+
+    def test_recurring(self):
+        rule = RecurringRule(user_id=1, account_id=2, type='expense', amount=100,
+                             frequency='monthly', start_date=self.day, next_run=self.day)
+        db.session.add(rule)
+        db.session.commit()
+        for _ in range(2):
+            run_due_rules_for_user(1, self.day)
+            rule.next_run = self.day
+            db.session.commit()
+        self.assertEqual(RecurringExecution.query.count(), 1)
+        self.assertEqual(db.session.get(Account,2).initial_balance, 49900)
+
+    def test_pages(self):
+        for path in ('/', '/transactions', '/api/expense_breakdown', '/api/finance-score', '/api/send_overview', '/api/cashflow', '/api/krw_income_spent', '/expense_analysis', '/integrity', '/api/expense-analysis', '/reports', '/reports/explorer', '/payments',
+                     '/transfers', '/budget', '/investments', '/lotto-analyzer', '/salary',
+                     '/reports/export/csv','/reports/export/pdf', '/transactions/export/BDT.pdf', '/transactions/export/KRW.pdf', '/transactions/export/BDT.csv'):
+            with self.subTest(path=path):
+                self.assertEqual(self.c.get(path).status_code, 200)
+
+    def test_dashboard_and_analysis(self):
+        from app.services.kpi import _totals_for_month
+        from app.services.cashflow import monthly_cashflow
+        db.session.add(K(user_id=1, account_id=1, amount=-3000, date=self.day,
+                         type='expense', note='Credit card settlement → Card'))
+        db.session.add(K(user_id=1, account_id=1, amount=-75, date=self.day, type='fee'))
+        db.session.commit()
+        period = self.day.strftime('%Y-%m')
+        data = self.c.get('/api/v1/summary?period='+period).json['currencies']
+        for code, model, expected, own in [('KRW', K, 20075, 10000), ('BDT', B, 450, 120)]:
+            with self.subTest(currency=code):
+                self.assertEqual(data[code]['spending'], f'{expected}.00')
+                self.assertEqual(data[code]['own'], f'{own}.00')
+                self.assertEqual(_totals_for_month(model,1,self.day.year,self.day.month)['expenses'], expected)
+                self.assertEqual(monthly_cashflow(1,code,self.day.year)['expenses'][self.day.month-1], expected)
+                response = self.c.get('/api/expense-analysis', query_string=dict(currency=code,
+                    start_date=self.day.isoformat(), end_date=self.day.isoformat()))
+                self.assertEqual(response.json['summary']['total_expense'], expected)
+
+    def test_post_remittances(self):
+        for own in (True,False):
+            self.post('/transfers/international', date=self.day.isoformat(), from_account_id=1,
+                      amount_sent_krw=1000, amount_received_bdt=80, to_account_id_bdt=2,
+                      recipient_is_self='on' if own else '', recipient_name='Family')
+        self.assertEqual(db.session.get(Account,1).initial_balance, 48000)
+        self.assertEqual(db.session.get(Account,2).initial_balance, 50080)
+        self.assertEqual(K.query.filter(spending(K)).count(), 2)
+        self.assertEqual(B.query.filter(spending(B)).count(), 1)
+
+    def test_private_and_missing_recipient(self):
+        db.session.add(K(user_id=2,id=101,account_id=1,amount=-1,date=self.day,type='expense'))
+        db.session.add(K(user_id=1,id=102,account_id=1,amount=-10,date=self.day,type='transfer_domestic'))
+        db.session.commit()
+        self.assertEqual(self.post('/transactions/KRW/101/delete').status_code, 404)
+        data = self.c.get('/api/v1/summary?period='+self.day.strftime('%Y-%m')).json['currencies']
+        self.assertEqual(data['KRW']['spending'], '20000.00')
+        self.assertEqual([x['id'] for x in data['KRW']['issues']], [102])
+
+    def test_partial_card_settlement(self):
+        db.session.add(Account(id=5, user_id=1, name='Card', type='credit', currency='KRW', credit_limit=1000))
+        db.session.commit()
+        self.post('/payments/new', account_id=5, type='expense', amount=500, date=self.day.isoformat())
+        self.post('/payments/settle', card_id=5, from_account_id=1, amount=300)
+        self.assertEqual(db.session.get(Account,5).credit_limit, 800)
+        self.assertEqual(K.query.filter_by(account_id=5, is_pending=True).one().amount, -200)
+        paid = K.query.filter_by(account_id=5, amount=-300).one()
+        self.post(f'/transactions/KRW/{paid.id}/delete')
+        self.assertFalse(paid.is_deleted)
+        self.assertEqual(sum(t.amount for t in K.query.filter(spending(K))), -20500)
+
+    def test_migration_adoption(self):
+        import importlib
+        from alembic.migration import MigrationContext
+        from alembic.operations import Operations
+        migration = importlib.import_module('migrations.versions.8aa621be1079_ledger')
+        with db.engine.begin() as conn:
+            RecurringExecution.__table__.drop(conn)
+            with Operations.context(MigrationContext.configure(conn)):
+                migration.upgrade()
+                migration.upgrade()
+        self.assertEqual(RecurringExecution.query.count(), 0)
+        self.assertEqual(K.query.count(), 2)
+        self.assertEqual(B.query.count(), 5)
+
+    def test_overview(self):
+        from app.services.report_insights import filters, build_insights
+        for currency, expected in [('KRW',20000),('BDT',450)]:
+            f = filters(dict(mode='overview',currency=currency))
+            self.assertEqual(build_insights(1,f)['totals']['gross'], expected)
+            for fmt in ('csv','pdf'):
+                result = self.c.get('/reports/export/'+fmt,query_string=dict(mode='overview',currency=currency))
+                self.assertEqual(result.status_code,200)
+                self.assertIn(fmt,result.content_type)

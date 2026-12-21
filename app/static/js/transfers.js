@@ -157,6 +157,10 @@ activateTab(document.querySelector('.tab-btn.active'));
       const card = e.target.closest('.account-card');
       if(!card || card.classList.contains('disabled')) return;
       selectCard(card, map[group]);
+      if (group === 'local-to' && localSelfChk) {
+        localSelfChk.checked = true;
+        onLocalSelfChange();
+      }
     });
   });
 
@@ -191,6 +195,12 @@ activateTab(document.querySelector('.tab-btn.active'));
   const onLocalSelfChange = ()=>{
     if(!localSelfChk) return;
     setRecipientDisabled('local-', !!localSelfChk.checked);
+    if (localSelfChk.checked) {
+      window.bootstrap?.Collapse.getOrCreateInstance(document.getElementById('local-dest'), {toggle:false}).show();
+    } else {
+      document.getElementById('local-to-id').value = '';
+      document.querySelectorAll('#rail-local-to .selected').forEach(c => c.classList.remove('selected'));
+    }
   };
   if(localSelfChk){
     localSelfChk.addEventListener('change', onLocalSelfChange);

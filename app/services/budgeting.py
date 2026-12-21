@@ -20,6 +20,8 @@ from ..models import (
 )
 
 # Pseudo-row constants for type budget
+from .finance.rules import spending
+
 TYPE_ROW_ID = "type:transfer_international"
 TYPE_ROW_LABEL = "International Transfer (Type)"
 
@@ -154,7 +156,7 @@ def compute_budget_page(user_id: int, currency: str, year: int, month: int) -> d
         .filter(Model.user_id == user_id,
                 Model.is_deleted.is_(False),
                 Model.date >= start, Model.date < end,
-                Model.type == TxnType.transfer_international)
+                Model.type == TxnType.transfer_international, spending(Model))
         .scalar() or 0
     )
     type_spent = Decimal(type_spent_val or 0)

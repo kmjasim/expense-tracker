@@ -146,24 +146,10 @@ def _percentage(amount, maximum):
 
 
 def _overview_transfer_amounts(rows):
-    """Cash-outflow view, separately for each native currency.
-
-    Debits count, including moves to own accounts. A positive BDT leg on the
-    synthetic external-recipient account represents a payout, not own income.
-    Prefer a debit when the same currency/group also has a payout representation.
-    """
-    transfers=[r for r in rows if r['type'] in ('transfer_domestic','transfer_international') and not r['settlement']]
-    def group(r): return (r['currency'],r['transfer_group'] or r['key'])
-    debit_groups={group(r) for r in transfers if r['amount']<0}
-    amounts={r['key']:-r['amount'] for r in transfers if r['amount']<0}
-    paid_groups=set()
-    for r in transfers:
-        if (r['currency']=='BDT' and r['type']=='transfer_international'
-                and r['amount']>0 and r['target']=='other'
-                and group(r) not in debit_groups and group(r) not in paid_groups):
-            amounts[r['key']]=r['amount']
-            paid_groups.add(group(r))
-    return amounts
+    """Only external source debits. BDT delivery remains in recipient reports."""
+    from .finance.rules import report_spending
+    return {r['key']: -r['amount'] for r in rows
+            if r['type'].startswith('transfer_') and report_spending(r)}
 
 
 def build_insights(uid, f):

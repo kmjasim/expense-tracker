@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 import json
 
+from app.services.finance.rules import report_spending
 from sqlalchemy import and_
 
 from ..extensions import db
@@ -175,7 +176,7 @@ def _destination(t, rec, companions):
                 return 'own'
     else:
         negative_accounts = {r.account_id for _, r, _ in companions if money(r.amount) < 0}
-        if any(a and r.account_id not in negative_accounts for _, r, a in positives) and negative_accounts:
+        if any(any(r.account_id != src for src in negative_accounts) for _, r, a in positives):
             return 'own'
     if rec and value(rec.type) == 'self' or (t.recipient_name or '').strip().casefold() in ('self', 'myself'):
         return 'own'
@@ -243,7 +244,7 @@ def _rule(r, rule):
 
 def _matches(r, f, cats):
     view, typ = f['view'], r['type']
-    if view == 'spending' and (typ not in ('expense', 'fee', 'refund') or r['settlement']): return False
+    if view == 'spending' and (typ != 'refund' and not report_spending(r) or r['settlement']): return False
     if view == 'income' and typ != 'income': return False
     if view == 'remittances' and typ != 'transfer_international': return False
     if view == 'self' and r['target'] != 'own': return False
@@ -273,7 +274,7 @@ def _totals(rows):
         if not selected: continue
         inflow = sum((r['amount'] for r in selected if r['amount'] > 0), ZERO)
         outflow = sum((-r['amount'] for r in selected if r['amount'] < 0), ZERO)
-        spending = sum((-r['amount'] for r in selected if r['type'] in ('expense', 'fee') and not r['settlement']), ZERO)
+        spending = sum((-r['amount'] for r in selected if report_spending(r)), ZERO)
         refunds = sum((r['amount'] for r in selected if r['type'] == 'refund' and not r['settlement']), ZERO)
         out[cur] = dict(count=len(selected), inflow=inflow, outflow=outflow, net=inflow-outflow,
                         spending=spending, refunds=refunds, net_spending=spending-refunds)

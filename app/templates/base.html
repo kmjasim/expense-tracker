@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content="{{ csrf_token() if csrf_token is defined else '' }}">
+    <script src="{{ url_for('static', filename='js/session.js') }}"></script>
     <title>{{ page_title or "Expense Tracker" }}</title>
 
     <!-- Core CSS -->
@@ -45,11 +46,9 @@
     <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/recipients.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/fix-modals.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/budget.js') }}" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <!-- Flatpickr -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-    <script src="{{ url_for('static', filename='js/salary.js') }}" defer></script>
 
 
 

@@ -2,7 +2,14 @@
 
 from datetime import date
 from decimal import Decimal
-from sqlalchemy import text
+from datetime import datetime, timezone
+from .finance.ledger import lock_owner, accounts_for_update
+from ..models import RecurringExecution
+
+
+def seoul_today():
+    return datetime.now(timezone(timedelta(hours=9))).date()
+
 from ..extensions import db
 from ..models import (
     RecurringRule, RecurringFrequency,
@@ -37,6 +44,9 @@ def _txn_model_for_account(acct: Account):
     return TransactionKRW if acct.currency == Currency.KRW else TransactionBDT
 
 def _apply_account_side_effects(account: Account, ttype: TxnType, amount: Decimal):
+    if ttype not in (TxnType.expense, TxnType.fee, TxnType.income) or (
+            account.type == AccountType.credit and ttype == TxnType.income):
+        return False, "Check account and payment type", False
     is_pending = False
     if account.type == AccountType.credit:
         if account.credit_limit is None:
@@ -76,19 +86,24 @@ def run_due_rules_for_user(user_id: int, today: date | None = None) -> dict:
     Execute all enabled recurring rules whose next_run <= today.
     Catches up MULTIPLE missed occurrences by looping until next_run > today.
     """
-    today = today or date.today()
+    today = today or seoul_today()
+    lock_owner(user_id)
     rules = (RecurringRule.query
              .filter(RecurringRule.user_id == user_id,
                      RecurringRule.is_enabled.is_(True),
                      RecurringRule.next_run <= today)
-             .all())
+             .order_by(RecurringRule.id).with_for_update(of=RecurringRule).populate_existing().all())
 
     created = 0
     skipped = 0
     errors  = []
 
+    accounts = accounts_for_update(user_id, [r.account_id for r in rules]) if rules else {}
     for r in rules:
-        acct = r.account
+        acct = accounts.get(r.account_id)
+        if r.every_n < 1:
+            errors.append((r.id, "Invalid interval"))
+            continue
         if not acct or acct.user_id != user_id or not acct.is_active:
             errors.append((r.id, "Invalid or inactive account"))
             continue
@@ -102,6 +117,9 @@ def run_due_rules_for_user(user_id: int, today: date | None = None) -> dict:
         runs_this_rule = 0
         safety_cap = 100  # prevent infinite loop in case of corrupt data
         while r.next_run <= today and (not r.end_date or r.next_run <= r.end_date):
+            if db.session.get(RecurringExecution, (user_id, r.id, r.next_run)):
+                errors.append((r.id, "Execution already recorded, check schedule"))
+                break
             ok, err, is_pending = _apply_account_side_effects(acct, r.type, amount)
             if not ok:
                 # If funds/limit insufficient, stop trying further occurrences today
@@ -119,6 +137,9 @@ def run_due_rules_for_user(user_id: int, today: date | None = None) -> dict:
                 is_pending=is_pending,
             )
             db.session.add(txn)
+            db.session.flush()
+            db.session.add(RecurringExecution(user_id=user_id, rule_id=r.id,
+                scheduled_date=r.next_run, transaction_id=txn.id, currency=acct.currency.value))
 
             r.last_run = r.next_run
             r.next_run = compute_next_run(r.next_run, r)

@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from app.services.finance_score import get_finance_score
 from . import main
+from ..services.finance.ledger import lock_owner
 from ..extensions import db
 from ..models import (
     AccountType,
@@ -153,6 +154,7 @@ def payments_page():
 @main.route("/payments/new", methods=["POST"], endpoint="payments_create")
 @login_required
 def payments_create():
+    lock_owner(current_user.id)
     account_id = request.form.get("account_id", type=int)
     ttype_str  = request.form.get("type", "expense")
     date_str   = request.form.get("date")
@@ -168,7 +170,7 @@ def payments_create():
         amount = Decimal(amt_str)
     except InvalidOperation:
         return redirect(url_for("main.payments_page", warning="Invalid amount"))
-    if amount <= 0:
+    if not amount.is_finite() or amount <= 0 or amount >= 10**12 or amount != amount.quantize(Decimal('.01')):
         return redirect(url_for("main.payments_page", warning="Amount must be > 0"))
 
     # tx type (enum)
@@ -177,6 +179,10 @@ def payments_create():
     except ValueError:
         return redirect(url_for("main.payments_page", warning="Invalid type"))
 
+    if cat_id and not Category.query.filter_by(id=cat_id, user_id=current_user.id).first():
+        return redirect(url_for("main.payments_page", warning="Invalid category"))
+    if ttype not in (TxnType.expense, TxnType.fee, TxnType.income):
+        return redirect(url_for("main.payments_page", warning="Use Transfers for transfers"))
     # date
     try:
         tx_date = _parse_form_date(date_str)
@@ -193,6 +199,8 @@ def payments_create():
     is_pending = False
 
     if account.type == AccountType.credit:
+        if ttype == TxnType.income:
+            return redirect(url_for("main.payments_page", warning="Choose a deposit account for income"))
         # Credit card: reduce available limit and mark txn pending
         if account.credit_limit is None:
             return redirect(url_for("main.payments_page", warning="Credit limit not set"))
@@ -237,6 +245,7 @@ def payments_create():
 @main.route("/accounts/set_limit", methods=["POST"])
 @login_required
 def accounts_set_limit():
+    lock_owner(current_user.id)
     account_id = request.form.get("account_id", type=int)
     limit_str  = (request.form.get("credit_limit") or "").strip()
 
@@ -271,6 +280,7 @@ def accounts_set_limit():
 @main.route("/payments/settle", methods=["POST"], endpoint="payments_settle")
 @login_required
 def payments_settle():
+    lock_owner(current_user.id)
     card_id     = request.form.get("card_id", type=int)
     from_acc_id = request.form.get("from_account_id", type=int)
     amt_str     = (request.form.get("amount") or "").strip()
@@ -280,7 +290,7 @@ def payments_settle():
         amount = Decimal(amt_str)
     except InvalidOperation:
         return redirect(url_for("main.payments_page", warning="Invalid amount"))
-    if amount <= 0:
+    if not amount.is_finite() or amount <= 0 or amount >= 10**12 or amount != amount.quantize(Decimal('.01')):
         return redirect(url_for("main.payments_page", warning="Amount must be greater than 0"))
 
     # Load accounts and validate ownership
@@ -384,6 +394,7 @@ def payments_settle():
         if remaining >= txn_abs:
             # fully cover this txn: mark it paid
             t.is_pending = False
+            t.transfer_group_id = gid
             remaining -= txn_abs
         else:
             # PARTIAL COVER: split this txn
@@ -418,6 +429,7 @@ def payments_settle():
 @main.route("/accounts/set_balance_exact", methods=["POST"])
 @login_required
 def accounts_set_balance_exact():
+    lock_owner(current_user.id)
     acc_id = request.form.get("account_id", type=int)
     target_str = (request.form.get("target_balance") or "").strip()
 

@@ -6,6 +6,7 @@
   {% endif %}
   <h4 class="mb-3">Set a new password</h4>
   <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="mb-3">
       <label class="form-label">New password</label>
       <input name="password" type="password" class="form-control" required minlength="6">

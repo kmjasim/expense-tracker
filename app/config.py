@@ -21,6 +21,6 @@ class Development(Config):
     pass  # allows SQLite fallback
 
 class Production(Config):
-    # only enforce in real prod
-    if not os.getenv("DATABASE_URL"):
-        raise RuntimeError("DATABASE_URL is required in Production")
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"

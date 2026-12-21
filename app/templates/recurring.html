@@ -3,66 +3,7 @@
 {% set page_title = "Recurring Rules" %}
 
 {% block extra_css %}
-<style>
-
-.recurring-page{--recurring-border:#e2e9ee;--recurring-muted:#71828d;--recurring-ink:#173543;--recurring-primary:#168b7d;--recurring-primary-soft:#e9f6ef;--recurring-success-soft:#e9f6ef;--recurring-danger-soft:#fdf0eb;--recurring-warning-soft:#fcf6e5;color:var(--recurring-ink);max-width:1480px;margin:auto;padding:4px 8px 24px;min-width:0}
-.recurring-page *{box-sizing:border-box}
-.recurring-page .recurring-hero{background:transparent;padding:8px 0 23px;border:0;border-radius:0;box-shadow:none;color:var(--recurring-ink)}
-.recurring-page .hero-kicker{display:inline-flex;align-items:center;gap:7px;color:#168b7d;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;margin-bottom:8px!important}
-.recurring-page .hero-title{font-size:32px;line-height:1.25;font-weight:750;letter-spacing:-.035em;margin:5px 0 9px!important}
-.recurring-page .hero-copy{font-size:13px;color:var(--recurring-muted);line-height:1.7;max-width:660px}
-.recurring-page .hero-action{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:12px;min-height:40px;padding:10px 15px;border-radius:8px;font-weight:600;white-space:nowrap}
-.recurring-page .hero-action.btn-light{background:#168b7d;border-color:#168b7d;color:white;box-shadow:none}
-.recurring-page .hero-action.btn-outline-light{background:#fff;border-color:#dce5e9;color:#173543}
-.recurring-page .glass-card,.recurring-page .stat-card,.recurring-page .rules-card{background:white;border:1px solid var(--recurring-border);border-radius:15px;box-shadow:none;min-width:0}
-.recurring-page .stat-card{padding:20px;min-height:110px}
-.recurring-page .stat-label{font-size:11px;font-weight:600;color:var(--recurring-muted)}
-.recurring-page .stat-value{font-size:30px;font-weight:740;letter-spacing:-.03em;margin-top:8px}
-.recurring-page .stat-icon,.recurring-page .panel-icon{display:grid;place-items:center;flex-shrink:0;width:34px;height:34px;border-radius:10px;background:#e9f6ef;color:#168b7d;font-size:16px}
-.recurring-page .builder-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start;scroll-margin-top:90px}
-.recurring-page .form-panel{padding:23px}
-.recurring-page .panel-title{display:flex;align-items:center;gap:11px;margin-bottom:20px}
-.recurring-page .panel-title h2,.recurring-page .panel-title h3,.recurring-page .rules-header h2{font-size:17px;font-weight:700;letter-spacing:-.02em}
-.recurring-page .panel-title p,.recurring-page .rules-header p{font-size:11px;color:var(--recurring-muted)!important;line-height:1.7}
-.recurring-page .section-chip{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;background:#f0f7f3;border-radius:6px;color:#417b6f;font-size:10px;font-weight:650;margin:3px 0 5px}
-.recurring-page .form-label{font-size:11px;font-weight:650;color:#526977;margin-bottom:7px}
-.recurring-page .form-control,.recurring-page .form-select{min-height:43px;border-radius:8px;border-color:#dce5e9;font-size:13px;background:white;color:#173543}
-.recurring-page .form-control:focus,.recurring-page .form-select:focus{border-color:#168b7d;box-shadow:0 0 0 3px #168b7d18}
-.recurring-page .form-text{font-size:10px;line-height:1.7;color:var(--recurring-muted)}
-.recurring-page .advanced-panel{padding:17px;border:1px solid #e2e9ee;background:#fafcfb;border-radius:10px}
-.recurring-page .advanced-panel .small{font-size:10px}
-.recurring-page .helper-card{padding:22px;background:#173b43;color:#d4e8e5}
-.recurring-page .helper-card .panel-title h3{color:#fff}
-.recurring-page .helper-card .panel-title p{color:#a8cbc8!important}
-.recurring-page .helper-card .panel-icon{background:#2b5357;color:#abdfce}
-.recurring-page .helper-step{display:flex;gap:10px;padding:17px 0;border-bottom:1px solid #ffffff15;font-size:12px}
-.recurring-page .helper-step:last-child{border:0;padding-bottom:0}
-.recurring-page .helper-step strong{font-size:12px;color:white}
-.recurring-page .helper-step p{font-size:11px;line-height:1.8;color:#a8cbc8;margin:5px 0 0}
-.recurring-page .helper-number{display:grid;place-items:center;flex:0 0 25px;height:25px;border-radius:7px;color:#abdfce;background:#2b5357;font-size:10px;font-weight:700}
-.recurring-page .rules-card{overflow:hidden}
-.recurring-page .rules-header{padding:22px;border-bottom:1px solid var(--recurring-border);background:white}
-.recurring-page .rules-table{margin:0;font-size:12px}
-.recurring-page .rules-table thead th{font-size:10px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;background:#f6f9f8;color:#71828d;padding:14px 16px;border-color:#e2e9ee;white-space:nowrap}
-.recurring-page .rules-table tbody td{padding:17px 16px;border-color:#edf1f3;vertical-align:middle}
-.recurring-page .rule-name{font-weight:650;font-size:12px;color:#173543}
-.recurring-page .rule-subtext{font-size:10px;color:var(--recurring-muted);line-height:1.7;overflow-wrap:anywhere}
-.recurring-page .soft-badge{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:600;padding:5px 8px;border-radius:5px;white-space:nowrap}
-.recurring-page .badge-expense{background:#fdf0eb;color:#b16e58}.recurring-page .badge-income,.recurring-page .badge-enabled{background:#e9f6ef;color:#168b7d}.recurring-page .badge-fee{background:#fcf6e5;color:#a78a3d}.recurring-page .badge-disabled{background:#eff2f4;color:#71828d}.recurring-page .badge-frequency{background:#edf2fc;color:#5679bf}
-.recurring-page .btn-brand{background:#168b7d;border:1px solid #168b7d;color:#fff;font-size:12px;border-radius:8px;min-height:40px;font-weight:600}
-.recurring-page .btn-brand:hover{background:#10786b;border-color:#10786b}
-.recurring-page .btn-soft{background:#fff;color:#526977;border:1px solid #dce5e9;font-size:12px;border-radius:8px;min-height:40px;font-weight:600}
-.recurring-page .rules-table .btn{font-size:10px;min-height:30px;padding:6px 9px}
-.recurring-page .mobile-rule-card{padding:18px;border:1px solid var(--recurring-border);border-radius:12px;background:white;min-width:0;font-size:13px}
-.recurring-page .mobile-rule-card strong{overflow-wrap:anywhere}
-.recurring-page .empty-state{padding:40px 20px;text-align:center;color:var(--recurring-muted);font-size:12px}
-.recurring-page .empty-icon{display:grid;place-items:center;width:50px;height:50px;margin:auto;border-radius:13px;background:#e9f6ef;color:#168b7d;font-size:23px}
-.recurring-page :focus-visible{outline:3px solid #8ccbc2;outline-offset:3px}
-@media(max-width:1199px){.recurring-page .builder-grid{grid-template-columns:minmax(0,1fr) 260px}.recurring-page .form-panel{padding:19px}}
-@media(max-width:991px){.recurring-page .builder-grid{grid-template-columns:1fr}.recurring-page .hero-title{font-size:28px}.recurring-page .helper-card{display:none}}
-@media(max-width:575px){.recurring-page{padding:0 0 24px}.recurring-page .hero-title{font-size:27px}.recurring-page .stat-card{padding:15px;min-height:100px}.recurring-page .stat-icon{width:28px;height:28px;font-size:13px}.recurring-page .stat-label{font-size:10px}.recurring-page .stat-value{font-size:26px}.recurring-page .form-panel,.recurring-page .rules-header{padding:17px}.recurring-page .hero-action{width:100%}.recurring-page .advanced-panel{padding:14px}}
-
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages/recurring-0.css') }}">
 {% endblock %}
 
 {% block header_actions %}

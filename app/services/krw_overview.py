@@ -1,6 +1,7 @@
 # app/services/krw_overview.py
 from datetime import date
 from decimal import Decimal
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import func, and_, or_
 from app.extensions import db
 from app.models import TransactionKRW, TxnType
@@ -32,12 +33,7 @@ def krw_income_spent(user_id: int, year: int, month: int):
         db.session.query(func.coalesce(func.sum(TransactionKRW.amount), 0))
         .filter(
             *base_filters,
-            TransactionKRW.amount < 0,
-            or_(
-                TransactionKRW.type == TxnType.expense,
-                TransactionKRW.type == TxnType.transfer_international
-            ),
-            ~TransactionKRW.note.ilike("%credit card settlement%")
+            spending(TransactionKRW)
         )
         .scalar()
     )

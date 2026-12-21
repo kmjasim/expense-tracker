@@ -1,6 +1,7 @@
 # app/services/cashflow.py
 from datetime import date, timedelta
 from decimal import Decimal
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import func
 from ..extensions import db
 from ..models import TransactionKRW, TransactionBDT, TxnType, Account, Currency
@@ -13,14 +14,14 @@ def _labels():
     return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
 
 def monthly_cashflow(user_id: int, currency: str, year: int):
-    """Return arrays (len=12) for income, expenses(positive), net, plus total balance as of year end."""
+    """Return arrays (len=12) for income, expenses(positive), net, plus total balance at present."""
     Model = _model_for_currency(currency)
     start = date(year, 1, 1)
     end   = date(year + 1, 1, 1)  # exclusive
 
     # Pull all this-year transactions once and aggregate in Python (portable across DBs)
     txns = (
-        db.session.query(Model)
+        db.session.query(Model.date, Model.amount, Model.type, spending(Model).label("spent"))
         .filter(
             Model.user_id == user_id,
             Model.is_deleted.is_(False),
@@ -34,8 +35,7 @@ def monthly_cashflow(user_id: int, currency: str, year: int):
     expenses = [Decimal(0)] * 12  # store as positive numbers for chart
     # app/services/cashflow.py  (inside monthly_cashflow loop)
     for t in txns:
-        if is_cc_settlement(t.note):
-            continue
+
 
         m = t.date.month - 1
 
@@ -43,13 +43,8 @@ def monthly_cashflow(user_id: int, currency: str, year: int):
         if t.type in (TxnType.income,):
             income[m] += Decimal(t.amount or 0)
 
-        elif t.type in (TxnType.expense, TxnType.fee):
-            expenses[m] += -Decimal(t.amount or 0)
-
-        elif t.type == TxnType.transfer_international and (t.amount or 0) < 0:
-            expenses[m] += -Decimal(t.amount or 0)
-
-
+        elif t.spent:
+            expenses[m] -= Decimal(t.amount)
 
     net = [income[i] - expenses[i] for i in range(12)]
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Optional, Dict, Any, Tuple, List
 
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import func, case, and_
 from app.extensions import db
 from app.models import (
@@ -44,7 +45,7 @@ def _sum_components(model, user_id: int, start, end) -> FinanceInputs:
                     case(
                         (
                             and_(model.amount > 0,
-                                model.type.in_([TxnType.income, TxnType.refund, TxnType.adjustment])),
+                                model.type == TxnType.income),
                             model.amount
                         ),
                         else_=0
@@ -60,11 +61,7 @@ def _sum_components(model, user_id: int, start, end) -> FinanceInputs:
                             and_(
                                 model.amount < 0,
                                 model.is_pending.is_(False),
-                                model.type.in_([
-                                    TxnType.expense,
-                                    TxnType.fee,
-                                    TxnType.transfer_international,   # 👈 added
-                                ])
+                                spending(model)
                             ),
                             -model.amount
                         ),
@@ -81,11 +78,7 @@ def _sum_components(model, user_id: int, start, end) -> FinanceInputs:
                             and_(
                                 model.amount < 0,
                                 model.is_pending.is_(True),
-                                model.type.in_([
-                                    TxnType.expense,
-                                    TxnType.fee,
-                                    TxnType.transfer_international,  # 👈 added
-                                ])
+                                spending(model)
                             ),
                             -model.amount
                         ),
@@ -160,10 +153,10 @@ def get_finance_score(
     user_id: int,
     year: Optional[int] = None,
     month: Optional[int] = None,
-    currency: Optional[str] = None,  # "KRW" | "BDT" | None (both)
+    currency: Optional[str] = None,  # "KRW" | "BDT" | None (KRW)
 ) -> FinanceScore:
     """
-    By default: current month, both currencies combined.
+    By default: current month, KRW.
     """
     from datetime import date
     today = date.today()
@@ -171,15 +164,5 @@ def get_finance_score(
     month = month or today.month
     start, end = _month_range(year, month)
 
-    inputs = []
-
-    # Per-currency switch
-    if currency == Currency.KRW.value:
-        inputs.append(_sum_components(TransactionKRW, user_id, start, end))
-    elif currency == Currency.BDT.value:
-        inputs.append(_sum_components(TransactionBDT, user_id, start, end))
-    else:
-        inputs.append(_sum_components(TransactionKRW, user_id, start, end))
-        inputs.append(_sum_components(TransactionBDT, user_id, start, end))
-
-    return _score_from(_combine(inputs))
+    model = TransactionBDT if currency == Currency.BDT.value else TransactionKRW
+    return _score_from(_sum_components(model, user_id, start, end))

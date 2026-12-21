@@ -1,6 +1,7 @@
 # app/services/kpi.py
 from datetime import date
 from decimal import Decimal
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import func, case
 from ..extensions import db
 from ..models import TransactionKRW, TransactionBDT, TxnType
@@ -32,8 +33,7 @@ def _totals_for_month(Model, user_id: int, year: int, month: int):
 
     # ✅ Expenses: posted + pending expense/fee, but exclude settlements
     expense_expr = case(
-        (and_(Model.type.in_([TxnType.expense, TxnType.fee,TxnType.transfer_international]),
-              not_(is_settlement)), Model.amount),
+        (spending(Model), Model.amount),
         else_=0
     )
 

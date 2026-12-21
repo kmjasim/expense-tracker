@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 from flask import Flask, url_for, request
 from flask_login import current_user
 
+load_dotenv()
 from .config import Config
 from .extensions import db, migrate, login_manager, mail
 from .models import User  # ensure models registered
@@ -30,13 +31,19 @@ from .navigation import MENU
 load_dotenv()
 
 
-def create_app() -> Flask:
+def create_app(overrides=None) -> Flask:
     app = Flask(__name__)
     env = os.getenv("FLASK_ENV", "development").lower()
     cfg = "app.config.Production" if env == "production" else "app.config.Development"
     app.config.from_object(cfg)
 
+    if overrides:
+        app.config.update(overrides)
+    if env == "production" and not app.testing and not all(os.getenv(k) for k in ("DATABASE_URL", "SECRET_KEY")):
+        raise RuntimeError("Configure DATABASE_URL and SECRET_KEY for production")
     register_extensions(app)
+    from .security import install_guards
+    install_guards(app)
     register_blueprints(app)   # <--- this runs the block above
     register_template_filters(app)
     register_context_processors(app)
@@ -44,7 +51,10 @@ def create_app() -> Flask:
     register_error_handlers(app)
     # Start background scheduler
     from .scheduler import start_scheduler
-    start_scheduler(app)
+    if not app.testing and os.getenv("RUN_SCHEDULER", "1") == "1" and (
+        os.getenv("FLASK_RUN_FROM_CLI") != "true" or os.getenv("WERKZEUG_RUN_MAIN") == "true"
+    ):
+        start_scheduler(app)
     return app
 
 
@@ -66,7 +76,7 @@ def register_extensions(app: Flask) -> None:
     def load_user(user_id: str):
         # Simple integer PK loader
         try:
-            return User.query.get(int(user_id))
+            return db.session.get(User, int(user_id))
         except Exception:
             return None
 
@@ -189,12 +199,8 @@ def register_context_processors(app: Flask) -> None:
 
 def register_cli(app: Flask) -> None:
     """Register custom CLI commands (if you have a cli.register_cli factory)."""
-    try:
-        from .cli import register_cli as _register_cli
-        _register_cli(app)
-    except Exception:
-        # If no CLI module yet, ignore silently
-        pass
+    from .cli import register_cli as _register_cli
+    _register_cli(app)
 
 
 def register_error_handlers(app: Flask) -> None:

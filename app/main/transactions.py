@@ -11,6 +11,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import (
     and_, or_, not_,
     func, extract, case, literal,
@@ -150,7 +151,7 @@ def _bdt_recipient_groups(rows):
             group["sent"] += abs(amount)
         elif amount > 0:
             group["received"] += amount
-        elif amount < 0:
+        elif amount < 0 and row._spent:
             group["sent"] += abs(amount)
     return sorted(groups.values(), key=lambda g: (-g["sent"], g["name"].lower()))
 
@@ -375,7 +376,7 @@ def build_transaction_report_pdf(cur: str, rows, from_str: str, to_str: str):
             Decimal(str(t.amount or 0))
             for t in rows
             if _txn_type_value(t) == "transfer_international"
-            and _recipient_is_self(t.recipient_name)
+            and not t._external
             and Decimal(str(t.amount or 0)) > 0
         )
 
@@ -444,14 +445,14 @@ def build_transaction_report_pdf(cur: str, rows, from_str: str, to_str: str):
             float(t.amount or 0)
             for t in rows
             if float(t.amount or 0) > 0
-            and t.type != TxnType.refund
+            and t.type == TxnType.income
         )
 
         expense = sum(
             abs(float(t.amount or 0))
             for t in rows
             if float(t.amount or 0) < 0
-            and not _is_credit_card_settlement_row(t)
+            and t._spent
         )
 
         settlement_total = sum(
@@ -722,27 +723,27 @@ def _has_real_recipient(name) -> bool:
     return bool((name or "").strip())
 
 
-def _is_bdt_sent_to_other_recipient(row) -> bool:
-    """
-    BDT report rule:
-    Count money sent to other people only.
-    - Must have a real recipient name
-    - Recipient must not be Self/Myself
-    - Type should be expense or transfer
-    """
-    ttype = _txn_type_value(row)
-    recipient_name = row.recipient_name
+def delivery():
+    m = TransactionBDT
+    name = func.lower(func.trim(func.coalesce(m.recipient_name, "")))
+    return or_(and_(m.type == TxnType.expense, m.amount < 0, ~name.in_(["", "self", "myself"])),
+               and_(transfer_to_others(m), or_(m.amount < 0, m.type == TxnType.transfer_international)))
 
-    if ttype not in ("expense", "transfer_domestic", "transfer_international"):
-        return False
 
-    if not _has_real_recipient(recipient_name):
-        return False
+def _is_bdt_sent_to_other_recipient(row):
+    return row._delivery
 
-    if _recipient_is_self(recipient_name):
-        return False
 
-    return True
+def annotate(rows, model):
+    for start in range(0, len(rows), 500):
+        batch = {t.id: t for t in rows[start:start+500]}
+        for key, spent, sent, external in db.session.query(
+                model.id, spending(model), delivery() if model is TransactionBDT else literal(False),
+                transfer_to_others(model)).filter(model.user_id == current_user.id, model.id.in_(batch)):
+            item = batch[key]
+            item._spent, item._delivery, item._external = spent, sent, external
+
+
 def _kpis(model, start, end, q, category_id, account_id):
     # Build same filtered set as table BUT do NOT exclude any types here.
     qset = (
@@ -764,33 +765,11 @@ def _kpis(model, start, end, q, category_id, account_id):
     if account_id:
         qset = qset.filter(model.account_id == account_id)
 
-    # Subquery to avoid accidental cross-joins
-    sq = qset.with_entities(
-        model.amount.label("amount"),
-        model.type.label("type"),
-        func.lower(func.coalesce(model.note, "")).label("note_lc"),
-    ).subquery()
-
-    # IN: include positives EXCEPT refunds
-    inflow_expr = case(
-        (and_(sq.c.amount > 0, sq.c.type != TxnType.refund), sq.c.amount),
-        else_=0,
-    )
-
-    # OUT: include negatives EXCEPT settlements whose note contains "credit card settlement"
-    outflow_expr = case(
-        (and_(sq.c.amount < 0, not_(sq.c.note_lc.like(f"%{SETTLEMENT_PHRASE}%"))), -sq.c.amount),
-        else_=0,
-    )
-
-    # NET: leave as total sum (change if you want to ignore refunds/settlements as well)
-    net_expr = func.sum(sq.c.amount)
-
-    i, o, n = db.session.query(
-        func.coalesce(func.sum(inflow_expr), 0),
-        func.coalesce(func.sum(outflow_expr), 0),
-        func.coalesce(net_expr, 0),
-    ).first()
+    i, o = qset.with_entities(
+        func.coalesce(func.sum(case((model.type == TxnType.income, model.amount), else_=0)), 0),
+        func.coalesce(func.sum(case((spending(model), -model.amount), else_=0)), 0)
+    ).one()
+    n = i - o
 
     sym = "원" if model.__tablename__ == "transactions_krw" else "৳"
     fmt = lambda v: f"{v:,.0f} {sym}"
@@ -828,51 +807,12 @@ def _kpis_bdt(start, end, q, category_id, account_id, recipient_key=""):
 
     qset = _filter_bdt_recipient(qset, recipient_key)
 
-    sq = qset.with_entities(
-        TransactionBDT.amount.label("amount"),
-        TransactionBDT.type.label("type"),
-        TransactionBDT.recipient_name.label("recipient_name"),
-    ).subquery()
-
-    recipient_lc = func.lower(func.trim(func.coalesce(sq.c.recipient_name, "")))
-
-    has_recipient = recipient_lc != ""
-    is_self = recipient_lc.in_(["self", "myself"])
-
-    is_sent_candidate = sq.c.type.in_([
-        TxnType.expense,
-        TxnType.transfer_domestic,
-        TxnType.transfer_international,
-    ])
-
-    sent_to_others_expr = case(
-        (
-            and_(
-                is_sent_candidate,
-                has_recipient,
-                not_(is_self),
-            ),
-            func.abs(sq.c.amount),
-        ),
-        else_=0,
-    )
-
-    received_self_expr = case(
-        (
-            and_(
-                sq.c.type == TxnType.transfer_international,
-                is_self,
-                sq.c.amount > 0,
-            ),
-            sq.c.amount,
-        ),
-        else_=0,
-    )
-
-    sent_to_others, received_self = db.session.query(
-        func.coalesce(func.sum(sent_to_others_expr), 0),
-        func.coalesce(func.sum(received_self_expr), 0),
-    ).first()
+    m = TransactionBDT
+    sent_to_others, received_self = qset.with_entities(
+        func.coalesce(func.sum(case((delivery(), func.abs(m.amount)), else_=0)), 0),
+        func.coalesce(func.sum(case((and_(m.type == TxnType.transfer_international,
+            m.amount > 0, ~transfer_to_others(m)), m.amount), else_=0)), 0)
+    ).one()
 
     sent_to_others = sent_to_others or 0
     received_self = received_self or 0
@@ -1006,6 +946,7 @@ def transactions_page():
     bdt_query = _filter_bdt_recipient(bdt_query, bdt_recipient)
     # Group ALL filtered rows before pagination; exports use the same helper/query.
     bdt_all_rows = bdt_query.all()
+    annotate(bdt_all_rows, TransactionBDT)
     bdt_recipient_groups = _bdt_recipient_groups(bdt_all_rows)
     # Use recipient names actually stored in this user's transaction history,
     # including historical names and Self, without assuming Recipient model fields.
@@ -1109,6 +1050,7 @@ def transactions_export(cur, fmt):
     if cur == "BDT":
         qset = _filter_bdt_recipient(qset, request.args.get("recipient", "").strip())
     rows = qset.all()
+    annotate(rows, TransactionKRW if cur == "KRW" else TransactionBDT)
 
     # CSV
     if fmt == "csv":
@@ -1191,7 +1133,7 @@ def send_overview():
     # 3) Everything else → 0
     sent_amount = case(
         (is_expense, func.abs(TransactionBDT.amount)),
-        (and_(is_transfer, ~is_self), func.abs(TransactionBDT.amount)),
+        (delivery(), func.abs(TransactionBDT.amount)),
         else_=0,
     ).label("sent_amount")
 

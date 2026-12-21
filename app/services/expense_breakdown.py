@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
+from app.services.finance.rules import spending, transfer_to_others
 from sqlalchemy import func, not_, and_
 from ..extensions import db
 from ..models import TransactionKRW, TransactionBDT, TxnType, Category
@@ -36,7 +37,7 @@ def expense_breakdown(user_id: int, currency: str, year: int, month: int, top_n:
             Model.user_id == user_id,
             Model.is_deleted.is_(False),
             Model.date >= start, Model.date < end,
-            Model.type.in_([TxnType.expense, TxnType.fee]),
+            Model.amount < 0, Model.type.in_([TxnType.expense, TxnType.fee]),
             not_(is_settlement),
         )
         .group_by(Model.category_id)
@@ -45,7 +46,7 @@ def expense_breakdown(user_id: int, currency: str, year: int, month: int, top_n:
 
     # --- load all categories for this user (to resolve parents)
     # If your Category has user_id, include that filter; otherwise remove it.
-    cats = db.session.query(Category.id, Category.name, Category.parent_id).all()
+    cats = db.session.query(Category.id, Category.name, Category.parent_id).filter(Category.user_id == user_id).all()
     by_id = {cid: {"name": name, "parent_id": pid} for cid, name, pid in cats}
 
     # find top-level ancestor (root) with memoization
@@ -86,13 +87,13 @@ def expense_breakdown(user_id: int, currency: str, year: int, month: int, top_n:
         Model.user_id == user_id,
         Model.is_deleted.is_(False),
         Model.date >= start, Model.date < end,
-        Model.type == TxnType.transfer_international,
+        transfer_to_others(Model),
         Model.amount < 0,
         not_(is_settlement),
     ).scalar() or 0
     intl_out = Decimal(intl_out)
     if intl_out > 0:
-        items.append({"name": "International Transfer", "amount": intl_out})
+        items.append({"name": "Transfers to others", "amount": intl_out})
         total += intl_out  # keep in total; remove if you don't want it counted
 
     # --- sort + pct
@@ -110,14 +111,14 @@ def expense_breakdown(user_id: int, currency: str, year: int, month: int, top_n:
         labels.append("Other")
         values.append(float(other_amt))
 
-    # --- previous month total (unchanged, still only expenses/fees)
+    # --- previous month with the same spending rules
     py, pm = _prev_month(year, month)
     pstart, pend = _month_bounds(py, pm)
     prev_total = db.session.query(func.coalesce(func.sum(-Model.amount), 0)).filter(
         Model.user_id == user_id,
         Model.is_deleted.is_(False),
         Model.date >= pstart, Model.date < pend,
-        Model.type.in_([TxnType.expense, TxnType.fee]),
+        spending(Model),
         not_(and_(func.lower(func.coalesce(Model.note, "")).like("%credit%card%"),
                   func.lower(func.coalesce(Model.note, "")).like("%settlement%"))),
     ).scalar() or 0
