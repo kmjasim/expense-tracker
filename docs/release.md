@@ -1,6 +1,6 @@
 # Money review release
 
-KRW is the default. Each gross spending figure includes outgoing payments to people, purchases (including pending card purchases) and fees. Card settlement is excluded. Refunds remain separate in the net reports. Own transfers and incoming deliveries do not increase spending. Never sum currency amounts across currencies. Review ambiguous historical transfers manually. There is no bulk rewrite or automatic balance reset.
+KRW is the default. Each gross spending figure includes outgoing payments to people, purchases (including pending card purchases) and fees. Card settlement is excluded. Refunds remain separate in the net reports. KRW spending includes all Korea-to-Bangladesh transfers. Own local transfers and incoming deliveries are excluded. Recipient totals combine direct BDT deliveries to others with local BDT transfers to people. Never sum currency amounts across currencies. Review ambiguous historical transfers manually. There is no bulk rewrite or automatic balance reset.
 
 ## Rehearsal before merging
 

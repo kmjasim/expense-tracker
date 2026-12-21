@@ -46,7 +46,7 @@ class Ledger(unittest.TestCase):
         return self.c.post(url, data=dict(csrf_token='test', **fields))
 
     def test_spending(self):
-        self.assertEqual([r.id for r in K.query.filter(spending(K))], [2])
+        self.assertEqual([r.id for r in K.query.filter(spending(K))], [1, 2])
         self.assertEqual([r.id for r in B.query.filter(spending(B))], [3])
 
     def test_edit_balance(self):
@@ -91,10 +91,10 @@ class Ledger(unittest.TestCase):
         db.session.commit()
         period = self.day.strftime('%Y-%m')
         data = self.c.get('/api/v1/summary?period='+period).json['currencies']
-        for code, model, expected, own in [('KRW', K, 20075, 10000), ('BDT', B, 450, 120)]:
+        for code, model, expected, own in [('KRW', K, 30075, 10000), ('BDT', B, 450, 120)]:
             with self.subTest(currency=code):
                 self.assertEqual(data[code]['spending'], f'{expected}.00')
-                self.assertEqual(data[code]['own'], f'{own}.00')
+                self.assertEqual(data[code]['own_abroad' if code == 'KRW' else 'own'], f'{own}.00')
                 self.assertEqual(_totals_for_month(model,1,self.day.year,self.day.month)['expenses'], expected)
                 self.assertEqual(monthly_cashflow(1,code,self.day.year)['expenses'][self.day.month-1], expected)
                 response = self.c.get('/api/expense-analysis', query_string=dict(currency=code,
@@ -108,7 +108,7 @@ class Ledger(unittest.TestCase):
                       recipient_is_self='on' if own else '', recipient_name='Family')
         self.assertEqual(db.session.get(Account,1).initial_balance, 48000)
         self.assertEqual(db.session.get(Account,2).initial_balance, 50080)
-        self.assertEqual(K.query.filter(spending(K)).count(), 2)
+        self.assertEqual(K.query.filter(spending(K)).count(), 4)
         self.assertEqual(B.query.filter(spending(B)).count(), 1)
 
     def test_private_and_missing_recipient(self):
@@ -117,7 +117,7 @@ class Ledger(unittest.TestCase):
         db.session.commit()
         self.assertEqual(self.post('/transactions/KRW/101/delete').status_code, 404)
         data = self.c.get('/api/v1/summary?period='+self.day.strftime('%Y-%m')).json['currencies']
-        self.assertEqual(data['KRW']['spending'], '20000.00')
+        self.assertEqual(data['KRW']['spending'], '30000.00')
         self.assertEqual([x['id'] for x in data['KRW']['issues']], [102])
 
     def test_partial_card_settlement(self):
@@ -130,7 +130,7 @@ class Ledger(unittest.TestCase):
         paid = K.query.filter_by(account_id=5, amount=-300).one()
         self.post(f'/transactions/KRW/{paid.id}/delete')
         self.assertFalse(paid.is_deleted)
-        self.assertEqual(sum(t.amount for t in K.query.filter(spending(K))), -20500)
+        self.assertEqual(sum(t.amount for t in K.query.filter(spending(K))), -30500)
 
     def test_migration_adoption(self):
         import importlib
@@ -148,10 +148,45 @@ class Ledger(unittest.TestCase):
 
     def test_overview(self):
         from app.services.report_insights import filters, build_insights
-        for currency, expected in [('KRW',20000),('BDT',450)]:
+        for currency, expected in [('KRW',30000),('BDT',450)]:
             f = filters(dict(mode='overview',currency=currency))
             self.assertEqual(build_insights(1,f)['totals']['gross'], expected)
             for fmt in ('csv','pdf'):
                 result = self.c.get('/reports/export/'+fmt,query_string=dict(mode='overview',currency=currency))
                 self.assertEqual(result.status_code,200)
                 self.assertIn(fmt,result.content_type)
+
+    def test_option_a(self):
+        from app.services.report_explorer import parse_filters, build_report
+        from app.services.report_insights import filters, build_insights
+        from werkzeug.datastructures import MultiDict
+        for m, amounts in [(K, [-500000, -300000]), (B, [40000, 24000, -10000, -5000, 5000])]:
+            for i, amount in enumerate(amounts, 1):
+                tx = db.session.get(m, i)
+                tx.amount = amount
+                if i <= 2:
+                    tx.amount_sent_krw = [500000,300000][i-1]
+                    tx.amount_received_bdt = [40000,24000][i-1]
+                if i in (2,3):
+                    tx.recipient_name = 'Wife' if i == 2 else 'Mother'
+        for m, account, amount in [(K,1,-50000),(B,2,-2000)]:
+            db.session.add(m(user_id=1, account_id=account, amount=amount, date=self.day,
+                             type='expense', recipient_name='Shop'))
+        db.session.commit()
+        period = self.day.strftime('%Y-%m')
+        data = self.c.get('/api/v1/summary?period='+period).json['currencies']
+        self.assertEqual(data['KRW']['spending'], '850000.00')
+        self.assertEqual(data['BDT']['spending'], '12000.00')
+        self.assertEqual(data['BDT']['recipients'], dict(total='34000.00',local='10000.00',abroad='24000.00'))
+        self.assertIn('34,000.00', self.c.get('/?currency=BDT').get_data(as_text=True))
+        self.assertEqual(self.c.get('/api/send_overview').json['total_sent'], 34000)
+        self.assertEqual(self.c.get('/api/expense_breakdown').json['total'], 850000)
+        self.assertEqual(build_insights(1, filters(dict(mode='recipient')))['totals']['total_bdt'],34000)
+        report = build_report(1, parse_filters(MultiDict(dict(view='remittances', currency='both'))))
+        self.assertEqual(report['remittances']['count'], 1)
+        self.assertEqual(report['remittances']['received'], 24000)
+        self.assertEqual(report['remittances']['sent'], 300000)
+        for source, expected in [('korea', 24000), ('local', 10000)]:
+            result = self.c.get('/api/send_overview', query_string=dict(source=source, year=self.day.year))
+            self.assertEqual(result.json['total_sent'], expected)
+            self.assertEqual(sum(result.json['monthly'].values()), expected)

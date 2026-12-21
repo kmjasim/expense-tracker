@@ -1,8 +1,9 @@
 """Gross spending follows the source account. Delivery and income are separate."""
+from decimal import Decimal
 from sqlalchemy import and_, or_, select, func
 from sqlalchemy.orm import aliased
 
-from ...models import Account, Recipient, RecipientType, TransactionBDT, TxnType
+from ...models import Account, Recipient, RecipientType, TransactionBDT, TransactionKRW, TxnType
 
 
 def transfer_flags(model):
@@ -48,14 +49,41 @@ def transfer_to_others(model):
     return transfer_flags(model)[0]
 
 
+def transfer_outflow(model):
+    # Every international KRW debit reduces the Korean spending budget.
+    other = transfer_to_others(model)
+    if model is TransactionKRW:
+        return or_(model.type == TxnType.transfer_international, other)
+    return other
+
+
+def delivery():
+    m = TransactionBDT
+    return and_(transfer_to_others(m), or_(
+        and_(m.type == TxnType.transfer_international, m.amount > 0),
+        and_(m.type == TxnType.transfer_domestic, m.amount < 0)))
+
+
+def recipient_totals(uid, start, end):
+    from ...extensions import db
+    m = TransactionBDT
+    totals = dict(db.session.query(m.type, func.sum(func.abs(m.amount), type_=m.amount.type)).filter(
+        m.user_id == uid, m.is_deleted.is_(False), m.date >= start,
+        m.date < end, delivery()).group_by(m.type).all())
+    abroad = totals.get(TxnType.transfer_international, Decimal('0.00'))
+    local = totals.get(TxnType.transfer_domestic, Decimal('0.00'))
+    return dict(abroad=abroad, local=local, total=abroad + local)
+
+
 def spending(model):
     note = func.lower(func.coalesce(model.note, ''))
     settlement = and_(note.like('%credit%card%'), note.like('%settlement%'))
-    return and_(model.amount < 0, ~settlement,
-                or_(model.type.in_([TxnType.expense, TxnType.fee]), transfer_to_others(model)))
+    return and_(model.amount < 0, or_(transfer_outflow(model),
+                and_(~settlement, model.type.in_([TxnType.expense, TxnType.fee]))))
 
 
 def report_spending(row):
     return (row['amount'] < 0 and not row['settlement'] and
             (row['type'] in ('expense', 'fee') or
+             (row['currency'] == 'KRW' and row['type'] == 'transfer_international') or
              (row['type'].startswith('transfer_') and row['target'] == 'other')))

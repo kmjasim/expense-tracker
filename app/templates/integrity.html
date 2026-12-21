@@ -22,11 +22,13 @@
         <div class="bg-success flex-grow-1"></div>
       {% endif %}
       </div>
-      {% for label, amount, color in [('Purchases & fees', r.expenses, 'primary'), ('Transfers to people', r.people, 'success'), ('Own transfers · excluded', r.own, 'secondary'), ('Income', r.income, 'dark')] %}
+      {% for label, amount, color in [('Purchases & fees', r.expenses, 'primary'), ('Transfers to people', r.people, 'success'), ('Own account in Bangladesh · included', r.own_abroad, 'success'), ('Destination to verify · included', r.unconfirmed, 'success'), ('Own local transfers · excluded', r.own, 'secondary'), ('Income', r.income, 'dark')] %}
+        {% if amount or loop.index in (1,2,5) %}
         <div class="d-flex flex-wrap justify-content-between border-bottom py-3 gap-2">
           <span><i class="bi bi-circle-fill small text-{{ color }} me-2"></i>{{ label }}</span>
           <b>{{ '{:,.2f}'.format(amount) }}</b>
         </div>
+        {% endif %}
       {% endfor %}
       {% if r.issues %}
       <details class="mt-4"><summary class="fw-semibold">{{ r.issues|length }} entries to review</summary>
@@ -36,7 +38,9 @@
     </article></div>
   {% endfor %}
   </div>
-  <p class="text-secondary my-4">Spending includes pending purchases and payments to people before refunds. A remittance to someone in Bangladesh counts once in KRW. The BDT delivery still appears in recipient history.</p>
+  {% set sent = data.BDT.recipients %}
+  {% include '_recipient_totals.html' %}
+  <p class="text-secondary my-4">KRW spending includes transfers to your own Bangladesh accounts. Spending includes pending purchases and payments to people before refunds. A remittance to someone in Bangladesh counts once in KRW. The BDT delivery still appears in recipient history.</p>
   <a class="btn btn-outline-dark" href="{{ url_for('main.transactions_page', krw_from=start.isoformat(), krw_to=last.isoformat(), bdt_from=start.isoformat(), bdt_to=last.isoformat()) }}">Open transactions</a>
 </section>
 {% endblock %}

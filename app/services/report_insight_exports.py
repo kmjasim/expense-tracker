@@ -70,7 +70,7 @@ def csv_export(insight,f):
         write([label for _,label in PAYMENT]+['Review reason'])
         for e in insight['events']:write([e[k] for k,_ in PAYMENT]+['; '.join(e['issues'])])
     else:
-        write(['Spending counts transfers to others once in the sending currency. Transfers between your accounts are excluded. Card settlements are excluded.' if f['mode']=='overview' else 'Transfers and card settlements are excluded from category spending.'])
+        write(['KRW spending includes all transfers to Bangladesh. Local transfers count only when sent to others. Card settlements are excluded.' if f['mode']=='overview' else 'Transfers and card settlements are excluded from category spending.'])
         write([]);write(['Month','Income','Spending before refunds','Refunds','Net spending'])
         for m in insight['months']:write([m[k] for k in ('month','income','spending','refunds','net_spending')])
         write([]);write(['Category','Spending before refunds','Refunds','Net spending','Records'])
@@ -215,7 +215,7 @@ def pdf_export(insight, f):
             cards([('Net spending', totals['spending'], cur + ' | selected category including children', True),
                    ('Spending before refunds', totals['gross'], cur + ' | expenses and fee transactions', False),
                    ('Refunds', totals['refunds'], cur + ' | card settlements excluded', False)])
-        note = ('Spending counts transfers to others once in the sending currency. Transfers between your accounts are excluded. Card repayments are excluded.' if f['mode']=='overview' else 'Transfers and card repayments are excluded. Net spending includes purchases and fees minus purchase refunds.')
+        note = ('KRW spending includes all transfers to Bangladesh. Local transfers count only when sent to others. Card repayments are excluded.' if f['mode']=='overview' else 'Transfers and card repayments are excluded. Net spending includes purchases and fees minus purchase refunds.')
     story.extend([Spacer(0, 9), p(note, small)])
     for warning in insight['warnings']:
         warning_box = Table([[p('REVIEW NOTICE  |  ' + warning, small)]], colWidths=[doc.width])

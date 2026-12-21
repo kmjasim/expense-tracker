@@ -609,7 +609,7 @@
           <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-end gap-3">
             <div>
               <h5 class="section-title"><i class="bi bi-globe-central-south-asia me-2 text-primary"></i>Remittance Overview</h5>
-              <div class="section-subtitle">Yearly sending trend and recipient-wise totals from your send overview API.</div>
+              <div class="section-subtitle">Transfers to people from Korea and Bangladesh. Own transfers and purchases are excluded.</div>
             </div>
             <div class="row g-2 w-100 w-lg-auto" style="max-width: 560px;">
               <div class="col-12 col-sm-6">
@@ -620,6 +620,14 @@
                 <label for="filterMonth" class="form-label small text-muted fw-bold mb-1">Month</label>
                 <select id="filterMonth" class="form-select"></select>
               </div>
+              <div class="col-12">
+                <label for="filterSource" class="form-label small text-muted fw-bold mb-1">Transfer source</label>
+                <select id="filterSource" class="form-select">
+                  <option value="all">All transfers to people</option>
+                  <option value="korea">Remittances from Korea</option>
+                  <option value="local">Local BDT transfers</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -627,7 +635,7 @@
         <div class="p-3 p-md-4">
           <div class="remittance-hero mb-4">
             <div class="p-4 p-lg-5 text-center">
-              <div class="small opacity-75 fw-bold text-uppercase" style="letter-spacing: .08em;">Total Sent Amount</div>
+              <div class="small opacity-75 fw-bold text-uppercase" style="letter-spacing: .08em;">Total sent to people</div>
               <div class="display-5 fw-bold lh-1 my-3">৳<span id="kpiTotalSent">0</span></div>
               <div class="opacity-75">For <span id="kpiPeriod">—</span></div>
             </div>
@@ -923,8 +931,9 @@
   async function loadSendOverview() {
     const year = Number(yearSel.value);
     const month = monthSel.value ? Number(monthSel.value) : null;
-    const qsYear = new URLSearchParams({ year: String(year) });
-    const qsScoped = new URLSearchParams({ year: String(year) });
+    const source = document.getElementById('filterSource').value;
+    const qsYear = new URLSearchParams({ year: String(year), source });
+    const qsScoped = new URLSearchParams(qsYear);
     if (month) qsScoped.set('month', String(month));
 
     showError('');
@@ -949,6 +958,7 @@
     }
   }
 
+  document.getElementById('filterSource').addEventListener('change', loadSendOverview);
   yearSel.addEventListener('change', loadSendOverview);
   monthSel.addEventListener('change', loadSendOverview);
   populateYears();

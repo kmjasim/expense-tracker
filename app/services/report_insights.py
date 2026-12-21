@@ -119,7 +119,7 @@ def payments(rows):
         if event: result.append(event)
     local = defaultdict(list)
     for r in rows:
-        if r['type'] not in ('transfer_domestic', 'expense') or r['settlement']: continue
+        if r['type'] != 'transfer_domestic' or r['settlement']: continue
         if r['amount'] >= 0: continue
         # A BDT payout represented again under the same remittance group is
         # already counted in the remittance's recipient amount.
@@ -146,7 +146,7 @@ def _percentage(amount, maximum):
 
 
 def _overview_transfer_amounts(rows):
-    """Only external source debits. BDT delivery remains in recipient reports."""
+    """Include Korean outflows to own Bangladesh accounts. BDT delivery remains in recipient reports."""
     from .finance.rules import report_spending
     return {r['key']: -r['amount'] for r in rows
             if r['type'].startswith('transfer_') and report_spending(r)}

@@ -9,13 +9,13 @@ from . import main
 from ..extensions import db
 from ..models import TransactionKRW, TransactionBDT, TxnType
 from ..services.finance.ledger import TRANSFERS
-from ..services.finance.rules import spending, transfer_flags
+from ..services.finance.rules import spending, transfer_flags, recipient_totals
 from ..services.kpi import month_bounds
 from ..services.recurring import seoul_today
 
 
 def review(model, uid, start, end):
-    totals = dict.fromkeys(('income', 'expenses', 'people', 'own'), Decimal('0.00'))
+    totals = dict.fromkeys(('income', 'expenses', 'people', 'own', 'own_abroad', 'unconfirmed'), Decimal('0.00'))
     issues = []
     rows = db.session.query(model, spending(model), *transfer_flags(model)).filter(
         model.user_id == uid, model.is_deleted.is_(False),
@@ -24,18 +24,27 @@ def review(model, uid, start, end):
         reason = None
         if row.type == TxnType.income and row.amount > 0:
             totals['income'] += row.amount
-        if spent:
-            totals['people' if other else 'expenses'] -= row.amount
+        if spent and row.type not in TRANSFERS:
+            totals['expenses'] -= row.amount
         if row.type in TRANSFERS and row.amount < 0:
-            if linked:
+            if other:
+                totals['people'] -= row.amount
+            elif linked and spent:
+                totals['own_abroad'] -= row.amount
+            elif linked:
                 totals['own'] -= row.amount
-            elif not other:
+            elif spent:
+                totals['unconfirmed'] -= row.amount
+                reason = 'KRW outflow included · verify destination'
+            else:
                 reason = 'Unconfirmed destination · excluded'
         elif spent and not row.category_id:
             reason = 'No category'
         if reason:
             issues.append(dict(id=row.id, date=row.date.isoformat(), reason=reason, amount=str(row.amount)))
-    totals['spending'] = totals['people'] + totals['expenses']
+    totals['spending'] = sum(totals[k] for k in ('expenses','people','own_abroad','unconfirmed'))
+    if model is TransactionBDT:
+        totals['recipients'] = recipient_totals(uid, start, end)
     return dict(**totals, issues=issues)
 
 

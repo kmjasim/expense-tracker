@@ -11,7 +11,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 
-from app.services.finance.rules import spending, transfer_to_others
+from app.services.finance.rules import spending, transfer_to_others, delivery
 from sqlalchemy import (
     and_, or_, not_,
     func, extract, case, literal,
@@ -151,8 +151,6 @@ def _bdt_recipient_groups(rows):
             group["sent"] += abs(amount)
         elif amount > 0:
             group["received"] += amount
-        elif amount < 0 and row._spent:
-            group["sent"] += abs(amount)
     return sorted(groups.values(), key=lambda g: (-g["sent"], g["name"].lower()))
 
 
@@ -723,13 +721,6 @@ def _has_real_recipient(name) -> bool:
     return bool((name or "").strip())
 
 
-def delivery():
-    m = TransactionBDT
-    name = func.lower(func.trim(func.coalesce(m.recipient_name, "")))
-    return or_(and_(m.type == TxnType.expense, m.amount < 0, ~name.in_(["", "self", "myself"])),
-               and_(transfer_to_others(m), or_(m.amount < 0, m.type == TxnType.transfer_international)))
-
-
 def _is_bdt_sent_to_other_recipient(row):
     return row._delivery
 
@@ -1109,33 +1100,18 @@ def send_overview():
     if month:
         base_filters.append(extract("month", TransactionBDT.date) == month)
 
-    # ---------- Type & self rules ----------
-    is_expense   = (TransactionBDT.type == TxnType.expense)
-    is_transfer  = TransactionBDT.type.in_([TxnType.transfer_domestic, TxnType.transfer_international])
-
-    # Only treat explicit "self" text as self; do NOT exclude NULL/blank (to avoid dropping legit data)
-    name_lower = func.lower(func.trim(TransactionBDT.recipient_name))
-    is_self    = (name_lower == 'self')
-
-    # ---------- Labels ----------
-    # For breakdown we use recipient_name first (transfers) otherwise fall back to category
-    name_expr = func.coalesce(
-        TransactionBDT.recipient_name,
-        Category.name,
-        literal("Uncategorized"),
-    ).label("name")
-
+    base_filters.append(delivery())
+    source = request.args.get("source", "all")
+    if source == "korea":
+        base_filters.append(TransactionBDT.type == TxnType.transfer_international)
+    elif source == "local":
+        base_filters.append(TransactionBDT.type == TxnType.transfer_domestic)
+    elif source != "all":
+        abort(400)
+    name_expr = func.coalesce(func.nullif(func.trim(TransactionBDT.recipient_name), ""),
+                              literal("External recipient")).label("name")
     month_expr = extract("month", TransactionBDT.date).label("m")
-
-    # ---------- What counts as "sent" ----------
-    # 1) Expenses → include ABS(amount)
-    # 2) Transfers that are NOT self → include ABS(amount)
-    # 3) Everything else → 0
-    sent_amount = case(
-        (is_expense, func.abs(TransactionBDT.amount)),
-        (delivery(), func.abs(TransactionBDT.amount)),
-        else_=0,
-    ).label("sent_amount")
+    sent_amount = func.abs(TransactionBDT.amount).label("sent_amount")
 
     subq = (
         db.session.query(
@@ -1144,7 +1120,6 @@ def send_overview():
             sent_amount,      # numeric
         )
         .select_from(TransactionBDT)
-        .outerjoin(Category, Category.id == TransactionBDT.category_id)
         .filter(*base_filters)
     ).subquery()
 

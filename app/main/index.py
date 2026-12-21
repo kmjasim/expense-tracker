@@ -4,7 +4,8 @@ from urllib.parse import _DefragResultBase
 from flask import jsonify, request, render_template
 from flask_login import login_required, current_user
 from ..main import main
-from ..services.kpi import kpi_for_month
+from ..services.kpi import kpi_for_month, month_bounds
+from ..services.finance.rules import recipient_totals
 from app.utils.helpers import get_page_title
 from ..services.cashflow import monthly_cashflow
 from ..services.expense_breakdown import expense_breakdown
@@ -123,6 +124,7 @@ def index():
         month=month,
         currency=currency,
         page_title=get_page_title(),
+        recipients=recipient_totals(current_user.id, *month_bounds(year, month)) if currency == "BDT" else None,
         finance_score=fs,
         today=today,
         bdt_accounts_with_bal=bdt_accounts_with_bal,

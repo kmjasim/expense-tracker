@@ -1,0 +1,11 @@
+<section class="rounded-4 p-4 my-3 border bg-white" aria-label="Transfers to people">
+  <div class="row align-items-center g-3">
+    {% for title, value in [('Total sent to people', sent.total), ('From Korea', sent.abroad), ('From Bangladesh', sent.local)] %}
+    <div class="col-md-4">
+      <div class="small text-secondary">{{ title }}</div>
+      <strong class="{{ 'fs-3 text-success' if loop.first else 'fs-5' }}">৳{{ '{:,.2f}'.format(value) }}</strong>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="small text-secondary mt-2 mb-0">Only the local amount comes out of your BDT accounts. Transfers to yourself are excluded.</p>
+</section>

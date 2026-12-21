@@ -2,7 +2,7 @@
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
-from app.services.finance.rules import spending, transfer_to_others
+from app.services.finance.rules import spending, transfer_to_others, transfer_outflow
 from sqlalchemy import func, not_, and_
 from ..extensions import db
 from ..models import TransactionKRW, TransactionBDT, TxnType, Category
@@ -80,21 +80,16 @@ def expense_breakdown(user_id: int, currency: str, year: int, month: int, top_n:
         total += amt
         items.append({"name": name, "amount": amt})
 
-    # --- International transfers bucket (kept as a separate parent-like bucket)
-    intl_out = db.session.query(
-        func.coalesce(func.sum(-Model.amount), 0)
-    ).filter(
-        Model.user_id == user_id,
-        Model.is_deleted.is_(False),
-        Model.date >= start, Model.date < end,
-        transfer_to_others(Model),
-        Model.amount < 0,
-        not_(is_settlement),
-    ).scalar() or 0
-    intl_out = Decimal(intl_out)
-    if intl_out > 0:
-        items.append({"name": "Transfers to others", "amount": intl_out})
-        total += intl_out  # keep in total; remove if you don't want it counted
+    transfers = db.session.query(
+        transfer_to_others(Model).label('external'), Model.amount
+    ).filter(Model.user_id == user_id, Model.is_deleted.is_(False),
+             Model.date >= start, Model.date < end, Model.amount < 0, transfer_outflow(Model))
+    buckets = defaultdict(Decimal)
+    for external, amount in transfers:
+        buckets['Transfers to people' if external else 'Other KRW transfers abroad'] -= amount
+    for name, amount in buckets.items():
+        items.append(dict(name=name, amount=amount))
+        total += amount
 
     # --- sort + pct
     items.sort(key=lambda x: x["amount"], reverse=True)

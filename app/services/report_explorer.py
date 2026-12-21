@@ -14,7 +14,7 @@ MAX_ROWS = 15000
 ZERO = Decimal('0')
 MODELS = {'KRW': TransactionKRW, 'BDT': TransactionBDT}
 VIEWS = {'all': 'All transactions', 'spending': 'Spending & refunds',
-         'income': 'Income', 'remittances': 'International remittances',
+         'income': 'Income', 'international': 'All international transfers', 'remittances': 'Remittances to people',
          'self': 'Own-account transfers', 'external': 'Transfers to other people',
          'settlements': 'Card settlements', 'refunds': 'Refunds'}
 GROUPS = {'recipient': 'Recipient', 'category': 'Category', 'account': 'Account',
@@ -246,7 +246,8 @@ def _matches(r, f, cats):
     view, typ = f['view'], r['type']
     if view == 'spending' and (typ != 'refund' and not report_spending(r) or r['settlement']): return False
     if view == 'income' and typ != 'income': return False
-    if view == 'remittances' and typ != 'transfer_international': return False
+    if view in ('international', 'remittances') and typ != 'transfer_international': return False
+    if view == 'remittances' and r['target'] != 'other': return False
     if view == 'self' and r['target'] != 'own': return False
     if view == 'external' and r['target'] != 'other': return False
     if view == 'settlements' and not r['settlement']: return False
@@ -285,7 +286,7 @@ def _remittances(rows):
     # Metadata is duplicated on the KRW and BDT legs. Count each group once.
     groups = defaultdict(list)
     for r in rows:
-        if r['type'] == 'transfer_international':
+        if r['type'] == 'transfer_international' and r['target'] == 'other':
             groups[r['transfer_group'] or r['key']].append(r)
     sent, received, fees = ZERO, ZERO, defaultdict(lambda: ZERO)
     missing, conflicts, unlinked = 0, 0, 0
