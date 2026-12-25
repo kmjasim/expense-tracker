@@ -1,0 +1,56 @@
+#attendance{--line:#dfe8ed;--ink:#16354a;--teal:#00796c;background:white;color:var(--ink);border:1px solid var(--line);border-radius:22px;padding:clamp(12px,2vw,28px);margin-bottom:24px;scroll-margin-top:90px;box-shadow:0 6px 22px #103a4a08}
+.wc-head,.wc-head nav,.wc-tabs,.wc-summary,#wc-grid footer{display:flex;align-items:center;gap:6px}
+.wc-head{flex-wrap:wrap;gap:16px;margin-bottom:18px}
+.wc-head small{color:var(--teal);font:bold 11px system-ui;letter-spacing:2px}
+.wc-head h2{font:bold 28px system-ui;letter-spacing:-1px;margin:2px 0}
+.wc-head h2 span{font-weight:400;color:#62778a}
+.wc-head a,.wc-tabs button,.wc-copy,.wc-close{border:0;background:none;text-decoration:none;color:#425a70;padding:8px 12px;font:600 13px system-ui;border-radius:9px}
+.wc-head nav a{border:1px solid var(--line);line-height:20px}
+.wc-head nav a:not(:nth-child(2)){font-size:22px}
+.wc-tabs{margin-left:auto;background:#f2f6f9;padding:4px;border-radius:12px}
+.wc-tabs button[aria-pressed=true],.wc-save{background:var(--teal);color:white}
+.wc-head a:hover,.wc-tabs button[aria-pressed=false]:hover,.wc-copy{background:#dff5ef;color:#086457}
+.wc-summary{color:#526778;font-size:13px;gap:18px;flex-wrap:wrap;margin-bottom:16px}
+.wc-summary b{color:var(--ink)}
+.wc-month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--line);border:1px solid var(--line);gap:1px;border-radius:14px;overflow:hidden}
+.wc-month strong,.wc-month i{background:#f5f8fa;text-align:center;padding:10px 0;text-transform:uppercase;font-size:11px;letter-spacing:1px}
+.wc-day{display:flex;flex-direction:column;align-items:flex-start;gap:3px;background:white;min-height:98px;color:var(--ink);padding:7px;border:0;font:600 14px system-ui}
+.wc-month>:nth-child(7n+1),.wc-day.holiday-date{color:#bb3846;background-color:#fff9f9}
+.wc-month>:nth-child(7n):not(.holiday-date){color:#265aad;background-color:#f7faff}
+.wc-day b{line-height:28px;width:28px;border-radius:50%}
+.wc-day[aria-current] b{background:var(--teal);color:white}
+.wc-day:hover,.wc-day:focus-visible{box-shadow:inset 0 0 0 2px var(--teal);background:#f0fcf8}
+#wc-grid .work{--tone:#087362;--wash:#dcf6ed}
+#wc-grid .ot,.wc-day em{--tone:#215aca;--wash:#e5efff}
+#wc-grid .extra{--tone:#9b470c;--wash:#ffe6cb}
+#wc-grid .paid{--tone:#7242bd;--wash:#efe7ff}
+#wc-grid .unpaid{--tone:#866100;--wash:#fff2b9}
+#wc-grid .holiday,.wc-day small{--tone:#b8314f;--wash:#ffe3e8}
+.wc-day span,.wc-day em,.wc-day small{background:var(--wash,#eef3f6);color:var(--tone,#526778);border-radius:6px;padding:3px 7px;font:600 12px system-ui}
+#wc-grid footer{flex-wrap:wrap;gap:8px 18px;font-size:12px;color:#51677b;margin-top:16px}
+#wc-grid footer span:before{content:'';display:inline-block;background:var(--tone);height:8px;width:8px;border-radius:50%;margin-right:6px}
+#wc-editor{color:var(--ink);border:0;border-radius:22px;width:min(440px,100%);padding:24px}
+#wc-editor::backdrop{background:#10293e70}
+#wc-editor h3{font-size:21px;font-weight:700}
+#wc-editor p{font-size:14px;color:var(--teal)}
+#wc-editor label{font:600 13px system-ui;display:block;margin-bottom:12px;min-width:0}
+#wc-editor label>*{margin-top:5px;min-width:0}
+#wc-editor fieldset:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;align-items:center}
+.wc-close{float:right;font-size:20px;padding:0 6px}
+.wc-save{border:0;border-radius:10px;width:100%;padding:12px;font-weight:bold}
+@media(max-width:760px){
+.wc-head{gap:10px;justify-content:space-between}
+.wc-head h2{font-size:20px}
+.wc-head nav a{padding:7px 9px}
+.wc-tabs{width:100%}
+.wc-tabs>*{flex:1;text-align:center;padding:8px 3px;white-space:nowrap}
+.wc-summary{justify-content:space-between;font-size:11px;gap:3px}
+.wc-summary b{display:block;font-size:14px}
+.wc-day{min-height:60px;align-items:center;padding:5px 0;display:block;font-size:13px}
+.wc-day b{display:block;margin:0 auto;height:28px}
+.wc-day span,.wc-day em,.wc-day small{display:inline-block;font-size:0;width:7px;height:7px;padding:0;margin:1px;background:var(--tone,#8093a5)}
+.wc-day:after{content:'';display:inline-block;height:7px}
+.wc-month strong{font-size:10px;letter-spacing:0}
+#wc-grid footer{font-size:11px;gap:6px 12px}
+#wc-editor{margin:auto auto 0;border-radius:22px 22px 0 0;padding:20px 20px max(20px,env(safe-area-inset-bottom))}
+}

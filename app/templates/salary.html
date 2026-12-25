@@ -3,6 +3,7 @@
 
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/salary-0.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pages/work-calendar.css') }}">
 {% endblock %}
 
 {% block content %}
@@ -158,6 +159,111 @@
     </div>
   </div>
 
+  <section id="attendance" aria-label="Work calendar">
+    {% include "partials/work_calendar.html" %}
+    <div id="wc-list" hidden>
+    <div class="table-responsive salary-desktop-log overflow-hidden rounded-4 border">
+      <table class="table table-sm align-middle table-striped">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>IN</th>
+            <th>OUT</th>
+            <th>Lunch</th>
+            <th>Worked</th>
+            <th>Regular</th>
+            <th>OT</th>
+            <th>Leave</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody class="small">
+          {% for d in days %}
+            {% set l = log_by_date.get(d) %}
+            {% set dstr = d.isoformat() %}
+            {% set isWeekend = d.weekday() >= 5 %}
+            {% set isHoliday = dstr in holiday_dates %}
+            {% set isLeave = l and l.is_full_day_leave %}
+            {% set leaveType = l.leave_type if l and l.leave_type else "unpaid" %}
+            {% set isPaidLeave = isLeave and leaveType == "paid" %}
+            <tr class="{% if isLeave %}row-leave{% elif isHoliday %}row-holiday{% elif isWeekend %}row-weekend{% endif %}">
+              <td>
+                <span class="fw-semibold">{{ d.strftime("%Y-%m-%d") }}</span>
+                <span class="text-muted">({{ d.strftime("%a") }})</span>
+                {% if isHoliday %}
+                  <span class="salary-pill pill-holiday ms-1">Holiday</span>
+                {% elif isWeekend %}
+                  <span class="salary-pill pill-weekend ms-1">Weekend</span>
+                {% endif %}
+                {% if isPaidLeave %}
+                  <span class="salary-pill pill-paid ms-1">Paid Leave</span>
+                {% elif isLeave %}
+                  <span class="salary-pill pill-unpaid ms-1">Unpaid Leave</span>
+                {% endif %}
+              </td>
+              <td>{{ l.in_time.strftime("%H:%M") if l and l.in_time else "—" }}</td>
+              <td>{{ l.out_time.strftime("%H:%M") if l and l.out_time else "—" }}</td>
+              <td>{{ l.lunch_minutes if l else 0 }}</td>
+              <td>{{ (((l.worked_minutes or 0) if l else 0) / 60) | round(1) }}</td>
+              <td>{{ (((l.regular_minutes or 0) if l else 0) / 60) | round(1) }}</td>
+              {% set otm = (l.overtime_minutes or 0) if l else 0 %}
+              <td class="fw-semibold {% if otm > 0 %}text-success{% endif %}">{{ (otm / 60) | round(1) }}</td>
+              <td>
+                {% if isPaidLeave %}
+                  <span class="fw-semibold text-success">Paid</span>
+                {% elif isLeave %}
+                  <span class="fw-semibold text-danger">Unpaid</span>
+                {% else %}
+                  <span class="text-muted">No</span>
+                {% endif %}
+              </td>
+              <td class="text-muted">{{ l.note if l and l.note else "" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="salary-mobile-log">
+      {% for d in days %}
+        {% set l = log_by_date.get(d) %}
+        {% set dstr = d.isoformat() %}
+        {% set isWeekend = d.weekday() >= 5 %}
+        {% set isHoliday = dstr in holiday_dates %}
+        {% set isLeave = l and l.is_full_day_leave %}
+        {% set leaveType = l.leave_type if l and l.leave_type else "unpaid" %}
+        {% set isPaidLeave = isLeave and leaveType == "paid" %}
+        {% set otm = (l.overtime_minutes or 0) if l else 0 %}
+        <div class="salary-log-card">
+          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div>
+              <div class="fw-bold">{{ d.strftime("%Y-%m-%d") }}</div>
+              <div class="small text-muted">{{ d.strftime("%A") }}</div>
+            </div>
+            <div class="d-flex flex-wrap justify-content-end gap-1">
+              {% if isHoliday %}<span class="salary-pill pill-holiday">Holiday</span>{% endif %}
+              {% if isWeekend %}<span class="salary-pill pill-weekend">Weekend</span>{% endif %}
+              {% if isPaidLeave %}<span class="salary-pill pill-paid">Paid</span>{% elif isLeave %}<span class="salary-pill pill-unpaid">Unpaid</span>{% endif %}
+            </div>
+          </div>
+          <div class="row g-2 small">
+            <div class="col-4"><span class="text-muted">IN</span><div class="fw-semibold">{{ l.in_time.strftime("%H:%M") if l and l.in_time else "—" }}</div></div>
+            <div class="col-4"><span class="text-muted">OUT</span><div class="fw-semibold">{{ l.out_time.strftime("%H:%M") if l and l.out_time else "—" }}</div></div>
+            <div class="col-4"><span class="text-muted">Lunch</span><div class="fw-semibold">{{ l.lunch_minutes if l else 0 }}m</div></div>
+            <div class="col-4"><span class="text-muted">Worked</span><div class="fw-semibold">{{ (((l.worked_minutes or 0) if l else 0) / 60) | round(1) }}h</div></div>
+            <div class="col-4"><span class="text-muted">Regular</span><div class="fw-semibold">{{ (((l.regular_minutes or 0) if l else 0) / 60) | round(1) }}h</div></div>
+            <div class="col-4"><span class="text-muted">OT</span><div class="fw-semibold {% if otm > 0 %}text-success{% endif %}">{{ (otm / 60) | round(1) }}h</div></div>
+          </div>
+          {% if l and l.note %}
+            <div class="small text-muted mt-2 pt-2 border-top">{{ l.note }}</div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  </section>
+  <script defer src="{{ url_for('static', filename='js/work-calendar.js') }}"></script>
   <!-- Management Tabs -->
   <div class="salary-panel p-3 p-lg-4 mb-4">
     <div class="salary-section-title">
@@ -492,115 +598,6 @@
       </div>
 
 
-    </div>
-  </div>
-
-  <!-- Logs -->
-  <div class="salary-table-card p-3 p-lg-4 mb-4">
-    <div class="salary-section-title">
-      <div>
-        <h5>This Month Logs</h5>
-        <p>Weekend, holiday, paid leave, and unpaid leave are highlighted automatically.</p>
-      </div>
-    </div>
-
-    <div class="table-responsive salary-desktop-log overflow-hidden rounded-4 border">
-      <table class="table table-sm align-middle table-striped">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>IN</th>
-            <th>OUT</th>
-            <th>Lunch</th>
-            <th>Worked</th>
-            <th>Regular</th>
-            <th>OT</th>
-            <th>Leave</th>
-            <th>Note</th>
-          </tr>
-        </thead>
-        <tbody class="small">
-          {% for d in days %}
-            {% set l = log_by_date.get(d) %}
-            {% set dstr = d.isoformat() %}
-            {% set isWeekend = d.weekday() >= 5 %}
-            {% set isHoliday = dstr in holiday_dates %}
-            {% set isLeave = l and l.is_full_day_leave %}
-            {% set leaveType = l.leave_type if l and l.leave_type else "unpaid" %}
-            {% set isPaidLeave = isLeave and leaveType == "paid" %}
-            <tr class="{% if isLeave %}row-leave{% elif isHoliday %}row-holiday{% elif isWeekend %}row-weekend{% endif %}">
-              <td>
-                <span class="fw-semibold">{{ d.strftime("%Y-%m-%d") }}</span>
-                <span class="text-muted">({{ d.strftime("%a") }})</span>
-                {% if isHoliday %}
-                  <span class="salary-pill pill-holiday ms-1">Holiday</span>
-                {% elif isWeekend %}
-                  <span class="salary-pill pill-weekend ms-1">Weekend</span>
-                {% endif %}
-                {% if isPaidLeave %}
-                  <span class="salary-pill pill-paid ms-1">Paid Leave</span>
-                {% elif isLeave %}
-                  <span class="salary-pill pill-unpaid ms-1">Unpaid Leave</span>
-                {% endif %}
-              </td>
-              <td>{{ l.in_time.strftime("%H:%M") if l and l.in_time else "—" }}</td>
-              <td>{{ l.out_time.strftime("%H:%M") if l and l.out_time else "—" }}</td>
-              <td>{{ l.lunch_minutes if l else 0 }}</td>
-              <td>{{ (((l.worked_minutes or 0) if l else 0) / 60) | round(1) }}</td>
-              <td>{{ (((l.regular_minutes or 0) if l else 0) / 60) | round(1) }}</td>
-              {% set otm = (l.overtime_minutes or 0) if l else 0 %}
-              <td class="fw-semibold {% if otm > 0 %}text-success{% endif %}">{{ (otm / 60) | round(1) }}</td>
-              <td>
-                {% if isPaidLeave %}
-                  <span class="fw-semibold text-success">Paid</span>
-                {% elif isLeave %}
-                  <span class="fw-semibold text-danger">Unpaid</span>
-                {% else %}
-                  <span class="text-muted">No</span>
-                {% endif %}
-              </td>
-              <td class="text-muted">{{ l.note if l and l.note else "" }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-
-    <div class="salary-mobile-log">
-      {% for d in days %}
-        {% set l = log_by_date.get(d) %}
-        {% set dstr = d.isoformat() %}
-        {% set isWeekend = d.weekday() >= 5 %}
-        {% set isHoliday = dstr in holiday_dates %}
-        {% set isLeave = l and l.is_full_day_leave %}
-        {% set leaveType = l.leave_type if l and l.leave_type else "unpaid" %}
-        {% set isPaidLeave = isLeave and leaveType == "paid" %}
-        {% set otm = (l.overtime_minutes or 0) if l else 0 %}
-        <div class="salary-log-card">
-          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-            <div>
-              <div class="fw-bold">{{ d.strftime("%Y-%m-%d") }}</div>
-              <div class="small text-muted">{{ d.strftime("%A") }}</div>
-            </div>
-            <div class="d-flex flex-wrap justify-content-end gap-1">
-              {% if isHoliday %}<span class="salary-pill pill-holiday">Holiday</span>{% endif %}
-              {% if isWeekend %}<span class="salary-pill pill-weekend">Weekend</span>{% endif %}
-              {% if isPaidLeave %}<span class="salary-pill pill-paid">Paid</span>{% elif isLeave %}<span class="salary-pill pill-unpaid">Unpaid</span>{% endif %}
-            </div>
-          </div>
-          <div class="row g-2 small">
-            <div class="col-4"><span class="text-muted">IN</span><div class="fw-semibold">{{ l.in_time.strftime("%H:%M") if l and l.in_time else "—" }}</div></div>
-            <div class="col-4"><span class="text-muted">OUT</span><div class="fw-semibold">{{ l.out_time.strftime("%H:%M") if l and l.out_time else "—" }}</div></div>
-            <div class="col-4"><span class="text-muted">Lunch</span><div class="fw-semibold">{{ l.lunch_minutes if l else 0 }}m</div></div>
-            <div class="col-4"><span class="text-muted">Worked</span><div class="fw-semibold">{{ (((l.worked_minutes or 0) if l else 0) / 60) | round(1) }}h</div></div>
-            <div class="col-4"><span class="text-muted">Regular</span><div class="fw-semibold">{{ (((l.regular_minutes or 0) if l else 0) / 60) | round(1) }}h</div></div>
-            <div class="col-4"><span class="text-muted">OT</span><div class="fw-semibold {% if otm > 0 %}text-success{% endif %}">{{ (otm / 60) | round(1) }}h</div></div>
-          </div>
-          {% if l and l.note %}
-            <div class="small text-muted mt-2 pt-2 border-top">{{ l.note }}</div>
-          {% endif %}
-        </div>
-      {% endfor %}
     </div>
   </div>
 

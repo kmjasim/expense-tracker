@@ -1,0 +1,74 @@
+{% macro duration(minutes) -%}
+{{ minutes // 60 }}h{% if minutes % 60 %} {{ minutes % 60 }}m{% endif %}
+{%- endmacro %}
+{% macro jump(y,m,label,title) %}
+<a aria-label="{{ title }}" href="{{ url_for('main.salary_page', year=y, month=m, _anchor='attendance') }}">{{ label }}</a>
+{% endmacro %}
+{% set offset = (days[0].weekday()+1)%7 %}
+{% set totals = namespace(work=0,ot=0,leave=0) %}
+{% for log in log_by_date.values() %}
+  {% set totals.work = totals.work + (log.worked_minutes or 0) %}
+  {% set totals.ot = totals.ot + (log.overtime_minutes or 0) %}
+  {% set totals.leave = totals.leave + (1 if log.is_full_day_leave else 0) %}
+{% endfor %}
+<header class="wc-head">
+  <div><small>ATTENDANCE</small><h2>{{ days[0].strftime('%B') }} <span>{{ year }}</span></h2></div>
+  <nav aria-label="Change month">
+    {{ jump(year - (month==1), month-1 or 12, '‹', 'Previous month') }}
+    {{ jump(today.year,today.month,'Today','Go to today') }}
+    {{ jump(year + (month==12), month%12+1,'›','Next month') }}
+  </nav>
+  <div class="wc-tabs">
+    <button type="button" aria-pressed="true" data-view="grid">Calendar</button>
+    <button type="button" aria-pressed="false" data-view="list">List</button>
+    <a href="{{ url_for('main.salary_analysis') }}">Analytics</a>
+  </div>
+</header>
+<div id="wc-grid">
+  <div class="wc-summary"><span><b>{{ duration(totals.work) }}</b> worked</span><span><b>{{ duration(totals.ot) }}</b> overtime</span><span><b>{{ totals.leave }}</b> leave day{{ "" if totals.leave == 1 else "s" }}</span></div>
+  <div class="wc-month">
+    {% for name in ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] %}<strong>{{ name }}</strong>{% endfor %}
+    {% for i in range(offset) %}<i></i>{% endfor %}
+    {% for d in days %}
+      {% set l = log_by_date.get(d) %}
+      {% set holiday = d.isoformat() in holiday_dates %}
+      {% set leave = l and l.is_full_day_leave %}
+      {% set work = (l.worked_minutes or 0) if l else 0 %}
+      {% set ot = (l.overtime_minutes or 0) if l else 0 %}
+      {% set special = holiday or d.weekday() >= 5 %}
+      {% set kind = ('paid' if l.leave_type=='paid' else 'unpaid') if leave else ('extra' if special else 'work') if work else 'holiday' if holiday else 'entry' if l else 'empty' %}
+      {% set label = duration(work) if work and not leave else {'paid':'Paid leave','unpaid':'Unpaid leave','holiday':'Holiday','entry':'Logged','empty':''}.get(kind,'') %}
+      <button type="button" class="wc-day {{ kind }} {{ 'holiday-date' if holiday }}" data-date="{{ d.isoformat() }}"
+        data-start="{{ l.in_time.strftime('%H:%M') if l and l.in_time else '' }}" data-end="{{ l.out_time.strftime('%H:%M') if l and l.out_time else '' }}"
+        data-lunch="{{ l.lunch_minutes if l and l.lunch_minutes is not none else default_lunch_minutes }}"
+        data-note="{{ (l.note or '') if l else '' }}" data-status="{{ label or 'No entry' }}{% if ot %} · {{ duration(ot) }} overtime{% endif %}"
+        aria-label="{{ d.strftime('%A, %B %d') }} {{ label }}{% if holiday %} holiday{% endif %}{% if ot %} {{ duration(ot) }} overtime{% endif %}"
+        {% if d==today %}aria-current="date"{% endif %}>
+        <b>{{ d.day }}</b>
+        {% if label %}<span>{{ label }}</span>{% endif %}
+        {% if ot %}<em>+{{ duration(ot) }} OT</em>{% endif %}
+        {% if holiday and kind!='holiday' %}<small>Holiday</small>{% endif %}
+      </button>
+    {% endfor %}
+    {% for i in range((7-(offset+days|length)%7)%7) %}<i></i>{% endfor %}
+  </div>
+  <footer>{% for k,n in [('work','Work'),('ot','Overtime'),('extra','Weekend / holiday work'),('paid','Paid leave'),('unpaid','Unpaid leave'),('holiday','Holiday')] %}<span class="{{ k }}">{{ n }}</span>{% endfor %}</footer>
+</div>
+<dialog id="wc-editor" aria-labelledby="wc-title">
+  <form method="post" action="{{ url_for('main.salary_log_save') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="work_date">
+    <button type="button" class="wc-close" aria-label="Close">×</button>
+    <h3 id="wc-title"></h3><p></p>
+    <label>Entry type<select class="form-select" name="leave_type"><option value="work">Work shift</option><option value="paid">Paid leave</option><option value="unpaid">Unpaid leave</option></select></label>
+    <input type="hidden" name="is_full_day_leave" value="on" disabled>
+    <fieldset>
+      <label>Clock in<input class="form-control" type="time" name="in_time" required></label>
+      <label>Clock out<input class="form-control" type="time" name="out_time" required></label>
+      <label>Lunch (min)<input class="form-control" type="number" min="0" name="lunch_minutes" required></label>
+      <button type="button" class="wc-copy">Copy previous shift</button>
+    </fieldset>
+    <label>Note<textarea class="form-control" name="note" rows="2"></textarea></label>
+    <button class="wc-save">Save day</button>
+  </form>
+</dialog>
