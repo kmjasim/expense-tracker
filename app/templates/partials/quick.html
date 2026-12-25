@@ -19,7 +19,7 @@
   <input type="search" placeholder="Search pages…" aria-label="Search pages" autofocus>
   {% for item in menu if not item.section %}
     {% for link in item.children or [item] %}
-      <a href="{{ link._href }}"><i class="{{ link.icon or item.icon }}"></i>{{ link.label }}</a>
+      <a href="{{ link._href }}"><i class="{{ link.icon or item.icon }}"></i>{{ 'Salary settings' if link.endpoint == 'main.salary_settings_page' else link.label }}</a>
     {% endfor %}
   {% endfor %}
   <p hidden>No matching pages</p>

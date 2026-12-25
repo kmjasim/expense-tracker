@@ -1,9 +1,11 @@
 <header id="header" class="d-flex align-items-center justify-content-between">
   <div class="d-flex align-items-center gap-2">
-    <button class="btn btn-outline-secondary d-lg-none" type="button"
-            data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-label="Open navigation">
-      <i class="bi bi-list"></i>
+    {% if current_user.is_authenticated %}
+    <button class="rail-switch d-none d-lg-flex" id="railSwitch" aria-controls="sidebar"
+            aria-label="Compact navigation" aria-pressed="false" title="Compact navigation">
+      <i class="bi bi-layout-sidebar"></i>
     </button>
+    {% endif %}
     <h1 class="h5 m-0">{{ page_title or "Page" }}</h1>
   </div>
 

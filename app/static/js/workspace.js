@@ -1,6 +1,21 @@
 (() => {
   const find = document.querySelector('#findPage');
   if (!find) return;
+  const rail = document.querySelector('#railSwitch');
+  function compact(enabled) {
+    document.body.classList.toggle('narrow-rail', enabled);
+    rail.setAttribute('aria-pressed', String(enabled));
+    rail.title = enabled ? 'Expand navigation' : 'Compact navigation';
+  }
+  try { compact(localStorage.getItem('et.compact') === 'yes'); } catch {}
+  rail.addEventListener('click', () => {
+    const enabled = !document.body.classList.contains('narrow-rail');
+    compact(enabled);
+    try { localStorage.setItem('et.compact', enabled ? 'yes' : 'no'); } catch {}
+  });
+  const active = document.querySelector('.et-nav [aria-current]');
+  if (active && active.getBoundingClientRect().bottom > active.closest('nav').getBoundingClientRect().bottom)
+    active.scrollIntoView({block:'nearest'});
   const search = find.querySelector('input');
   const links = [...find.querySelectorAll('a')];
   function filter() {

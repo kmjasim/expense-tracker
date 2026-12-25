@@ -6,19 +6,6 @@
     y.forEach(n => n.textContent = yr);
   })();
 
-  // Active link helper (only if your macro doesn't set .active/aria-current)
-  (function(){
-    const here = location.pathname.replace(/\/+$/,'');
-    document.querySelectorAll('#sidebar a.sidebar-link, #mobileSidebar a.sidebar-link')
-      .forEach(a => {
-        const href = (a.getAttribute('href')||'').replace(/\/+$/,'');
-        if (href && href === here) {
-          a.classList.add('active');
-          a.setAttribute('aria-current','page');
-        }
-      });
-  })();
-
 // Category selection and delete handling
 // --------------------------------------------------
 // Assumes category buttons have .category-item-btn class and data-id, data-name attributes

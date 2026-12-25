@@ -1,18 +1,8 @@
-:root{--sidebar-w:234px;--header-h:68px;--color-bg:#f3f6fa;--ink:#10283a;--sea:#087769;--mist:#daf5ed;--line:#e1e9ef}
+:root{--sidebar-w:248px;--header-h:68px;--color-bg:#f3f6fa;--ink:#10283a;--sea:#087769;--mist:#daf5ed;--line:#e1e9ef}
 body.bg-light,#main{background:var(--color-bg)!important;color:var(--ink);font-family:Inter,"Segoe UI",system-ui,sans-serif}
 #main,#content,#header>div{min-width:0}
 #content{max-width:1590px;margin:auto;padding-inline:clamp(16px,2.3vw,42px)}
-#sidebar{background:#10293a;border:0;padding:0 10px;color:white}
-#sidebar .brand,#sidebar .sidebar-footer{color:#f2fffc!important}
-#sidebar .sidebar-footer{font-size:11px;background:transparent;opacity:.7}
-#sidebar .border-top,#sidebar .border-bottom{border-color:#ffffff20!important}
-#sidebar .brand-badge,#mobileSidebar .brand-badge,.profile-dot{display:grid;place-items:center;width:33px;height:33px;background:#98efd1;color:#124a44;border-radius:11px;font-weight:750}
-#sidebar .sidebar-link{color:#c2d4e0;padding:12px 14px;font-size:14px;border-radius:12px;gap:5px;line-height:1.35}
-#sidebar .sidebar-label{color:#8ba8ba;letter-spacing:.14em}
-#sidebar .sidebar-link:hover{background:#204257;color:white}
-#sidebar .sidebar-link.active{background:#bbf6e2;color:#0c473f;font-weight:650}
-#sidebar .sidebar-link i{color:inherit}
-#sidebar .collapse{border-color:#355569}
+.profile-dot{display:grid;place-items:center;width:33px;height:33px;background:#98efd1;color:#124a44;border-radius:11px;font-weight:750}
 #header{background:#ffffffed;backdrop-filter:blur(18px);border-color:var(--line);padding-inline:2.2vw}
 #header h1{font-size:18px;letter-spacing:-.03em;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 #header .btn{background:transparent;border:none;padding:4px;font-size:14px}
@@ -62,7 +52,7 @@ body.bg-light,#main{background:var(--color-bg)!important;color:var(--ink);font-f
 .sheet a i:first-child{display:grid;place-items:center;width:39px;height:39px;border-radius:12px;background:var(--mist);color:var(--sea)}
 .sheet a span{flex:1}
 .sheet small{display:block;font-weight:400;color:#607582}
-.dock,.guest #header button[data-bs-target]{display:none}
+.dock{display:none}
 .guest #header,.guest #main{margin-left:0}
 .guest #main{background:radial-gradient(ellipse at top,#ccf5ea,transparent 68%)!important}
 .guest #content{padding-top:9vh!important}
@@ -84,7 +74,7 @@ body.bg-light,#main{background:var(--color-bg)!important;color:var(--ink);font-f
  .sheet{margin:auto 0 0;width:100%;max-width:none;border-radius:24px 24px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
  #content :is(input,select,textarea){font-size:16px}
  #content .btn{min-height:40px}
- #mobileSidebar{max-width:86vw}
+
 }
 @media(max-width:670px){
  .overview{gap:16px;padding:18px 21px}
@@ -118,7 +108,7 @@ body.bg-light,#main{background:var(--color-bg)!important;color:var(--ink);font-f
  @keyframes slideUp{from{opacity:.4;transform:translateY(12px)}}
 }
 @media print{.dock,#header,#sidebar,.actions{display:none!important}#main{margin:0}}
-#sidebar>.px-3.py-3{background:transparent!important}
+
 #findPage>div{position:sticky;top:-20px;background:white;z-index:1;padding-block:6px}
 #content .jd-dashboard>p.small{margin-bottom:16px}
 #content .jd-period-bar .periodSteps b{font-size:15px}
@@ -126,4 +116,40 @@ body.bg-light,#main{background:var(--color-bg)!important;color:var(--ink);font-f
 @media(max-width:360px){
  #content .jd-kpi-top .jd-icon{display:none}
  #content .jd-period-form{grid-template-columns:1fr 1fr}
+}
+@media(min-width:992px){
+  body.signed{--color-bg:#f4f7f8;--header-h:76px}
+  body.narrow-rail{--sidebar-w:82px}
+  #sidebar{background:#fff;border-right:1px solid #e2e9eb;padding:0 12px}
+  .et-brand{display:flex;align-items:center;gap:10px;flex:none;height:var(--header-h);padding:0 10px;color:#112e39;text-decoration:none;font-size:19px;font-weight:750;letter-spacing:-.75px}
+  .et-brand span span{color:#087769}
+  .et-nav{min-height:0;flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#d8e4e6 transparent;padding-bottom:10px}
+  .et-nav section+section{margin-top:17px}
+  .et-nav h2{margin:0;padding:7px 14px;font:700 10px/1.4 system-ui;letter-spacing:1.5px;text-transform:uppercase;color:#70848c}
+  .et-nav a,.et-footer a,.rail-switch{display:flex;align-items:center;gap:13px;padding:0 14px;border-radius:11px;color:#445b66;min-height:41px;text-decoration:none;font-weight:500;font-size:14px;transition:background .15s,color .15s}
+  .et-nav i,.et-footer i{font-size:17px;width:20px;text-align:center;color:#65818a}
+  .et-nav a:hover,.et-footer a:hover,.rail-switch:hover{color:#075749;background:#eaf6f2}
+  .et-nav a[aria-current]{background:#0b665e;color:white;font-weight:650;box-shadow:0 4px 8px #06756718}
+  .et-nav a[aria-current] i{color:#befae5}
+  .et-nav a[aria-current]::after{content:"";width:6px;height:6px;background:#9ce9c8;border-radius:50%;margin-left:auto}
+  .et-footer{border-top:1px solid var(--line);padding:10px 0}
+  .narrow-rail #sidebar span,.narrow-rail .et-nav h2,.narrow-rail .et-nav a::after{display:none}
+  .narrow-rail #sidebar a{justify-content:center;padding:0}
+  .narrow-rail .et-nav section+section{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+  .rail-switch{border:1px solid var(--line);background:white;justify-content:center;min-height:36px;width:36px;font-size:17px;padding:0;margin-right:6px}
+  .signed #header{background:#f4f7f8ed;border:0}
+  .signed #header h1{font-size:23px;font-weight:700}
+  .signed .finder{background:white;border:1px solid var(--line)}
+  .signed #content{padding-top:4px!important}
+  .signed #content .overview{background:linear-gradient(112deg,#102e40,#075c58 72%,#118378);padding:30px 36px}
+  .signed #content .overview:before{transform:rotate(-22deg) scaleY(.59);right:8%;opacity:.85}
+  .signed .net strong{font-size:clamp(34px,3.3vw,52px)}
+  .signed #content .jd-kpi{box-shadow:0 4px 10px #112e3906!important;border-radius:16px}
+  .signed #content .jd-kpi-label{font-size:14px}
+  .signed #content .jd-period-bar .periodSteps b{font-size:17px}
+}
+@media(min-width:992px) and (max-height:850px){
+  .et-nav a{min-height:35px;font-size:13.5px}
+  .et-nav section+section{margin-top:8px}
+  .et-nav h2{padding-block:4px}
 }
