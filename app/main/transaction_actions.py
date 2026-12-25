@@ -1,4 +1,3 @@
-# app/main/transactions_actions.py
 from decimal import Decimal, InvalidOperation
 from flask import request, redirect, url_for, flash, abort
 from flask_login import login_required, current_user

@@ -1,58 +1,33 @@
-# app/main/payments.py
-# ---------------------------------
-# Payments page (GET) + Payments create (POST)
-# Scoped to the logged-in user. Uses KRW/BDT-specific txn models.
-
-from datetime import date, datetime  # ✅ use class imports only (no 'import datetime' module)
-from flask import jsonify, render_template, request, redirect, url_for
-from sqlalchemy import func, asc
-from sqlalchemy.orm import selectinload
-from flask_login import login_required, current_user
+from datetime import (
+    date,
+    datetime,
+)
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
-from app.services.finance_score import get_finance_score
-from . import main
-from ..services.finance.ledger import lock_owner
-from ..extensions import db
-from ..models import (
-    AccountType,
-    Currency,
-    TransactionKRW,
-    TransactionBDT,
-    TxnType,
-    Category,
-    Account,
-)
+
+from flask import jsonify, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+from sqlalchemy import asc, func
+from sqlalchemy.orm import selectinload
+
+from app.services.payment_entry import record_payment
 from app.utils.helpers import get_page_title
 
+from ..extensions import db
+from ..models import (
+    Account,
+    AccountType,
+    Category,
+    Currency,
+    TransactionBDT,
+    TransactionKRW,
+    TxnType,
+)
+from ..services.credit_cards import cc_totals_by_account, cc_transactions
+from ..services.finance.ledger import lock_owner
+from . import main
 
-# ---------------------------
-# Helpers
-# ---------------------------
-def _parse_form_date(s: str) -> date:
-    """Parse various date formats from the form robustly."""
-    s = (s or "").strip()
-    if not s:
-        raise ValueError("Empty date")
 
-    # Most browsers send YYYY-MM-DD for <input type="date">
-    try:
-        return date.fromisoformat(s)
-    except ValueError:
-        pass
-
-    # Fallbacks
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d-%m-%Y", "%d/%m/%Y"):
-        try:
-            return datetime.strptime(s, fmt).date()
-        except ValueError:
-            continue
-
-    raise ValueError(f"Unrecognized date: {s!r}")
-
-# ---------------------------
-# Payments (READ)
-# ---------------------------
 @main.route("/payments", methods=["GET"])
 @login_required
 def payments_page():
@@ -80,7 +55,9 @@ def payments_page():
         {
             "id": p.id,
             "name": p.name,
-            "children": [{"id": c.id, "name": c.name} for c in sorted(p.children, key=lambda x: x.name or "")],
+            "children": [
+                {"id": c.id, "name": c.name} for c in sorted(p.children, key=lambda x: x.name or "")
+            ],
         }
         for p in tops
     ]
@@ -135,7 +112,7 @@ def payments_page():
         flat_categories=tops,
         active_category_id=active_id,
         accounts=accounts,
-        balances=balances,              # 👈 non-credit = initial_balance; credit = credit_limit
+        balances=balances,  # 👈 non-credit = initial_balance; credit = credit_limit
         pending_totals=pending_totals,  # 👈 for credit card UI
         today=date.today().isoformat(),
         warning_message=request.args.get("warning"),
@@ -148,96 +125,25 @@ def payments_page():
         AccountType=AccountType,
     )
 
-# ---------------------------
-# Payments (CREATE txn)
-# ---------------------------
+
 @main.route("/payments/new", methods=["POST"], endpoint="payments_create")
 @login_required
 def payments_create():
     lock_owner(current_user.id)
     account_id = request.form.get("account_id", type=int)
-    ttype_str  = request.form.get("type", "expense")
-    date_str   = request.form.get("date")
-    note       = (request.form.get("note") or "").strip()
-    cat_id     = request.form.get("category_id", type=int)
-    amt_str    = (request.form.get("amount") or "").strip()
+    ttype_str = request.form.get("type", "expense")
+    date_str = request.form.get("date")
+    note = (request.form.get("note") or "").strip()
+    cat_id = request.form.get("category_id", type=int)
+    amt_str = (request.form.get("amount") or "").strip()
 
     if not account_id or not date_str or not amt_str:
         return redirect(url_for("main.payments_page", warning="Missing required fields"))
 
-    # amount (must be positive)
     try:
-        amount = Decimal(amt_str)
-    except InvalidOperation:
-        return redirect(url_for("main.payments_page", warning="Invalid amount"))
-    if not amount.is_finite() or amount <= 0 or amount >= 10**12 or amount != amount.quantize(Decimal('.01')):
-        return redirect(url_for("main.payments_page", warning="Amount must be > 0"))
-
-    # tx type (enum)
-    try:
-        ttype = TxnType(ttype_str)
-    except ValueError:
-        return redirect(url_for("main.payments_page", warning="Invalid type"))
-
-    if cat_id and not Category.query.filter_by(id=cat_id, user_id=current_user.id).first():
-        return redirect(url_for("main.payments_page", warning="Invalid category"))
-    if ttype not in (TxnType.expense, TxnType.fee, TxnType.income):
-        return redirect(url_for("main.payments_page", warning="Use Transfers for transfers"))
-    # date
-    try:
-        tx_date = _parse_form_date(date_str)
-    except Exception:
-        return redirect(url_for("main.payments_page", warning="Invalid date"))
-
-    # account
-    account = db.session.get(Account, account_id)
-    if not account or account.user_id != current_user.id:
-        return redirect(url_for("main.payments_page", warning="Invalid account"))
-    if not account.is_active:
-        return redirect(url_for("main.payments_page", warning="This account is inactive. Edit and activate it first."))
-
-    is_pending = False
-
-    if account.type == AccountType.credit:
-        if ttype == TxnType.income:
-            return redirect(url_for("main.payments_page", warning="Choose a deposit account for income"))
-        # Credit card: reduce available limit and mark txn pending
-        if account.credit_limit is None:
-            return redirect(url_for("main.payments_page", warning="Credit limit not set"))
-        if amount > account.credit_limit:
-            return redirect(url_for("main.payments_page", warning="Insufficient credit limit"))
-        account.credit_limit -= amount
-        is_pending = True
-    else:
-        # Non-credit accounts: use initial_balance as CURRENT balance
-        curr = Decimal(account.initial_balance or 0)
-        if ttype in {TxnType.expense, TxnType.fee}:
-            # overdraft block
-            if amount > curr:
-                return redirect(url_for("main.payments_page", warning="Insufficient funds"))
-            account.initial_balance = curr - amount
-        elif ttype == TxnType.income:
-            account.initial_balance = curr + amount
-        else:
-            # If other types appear, treat as no-op on balance (or handle as needed)
-            pass
-
-    # choose table by currency
-    txn_cls = TransactionKRW if account.currency == Currency.KRW else TransactionBDT
-
-    # record history row (sign convention preserved)
-    txn = txn_cls(
-        user_id=current_user.id,
-        account_id=account.id,
-        date=tx_date,
-        type=ttype,
-        amount=(-amount if ttype in {TxnType.expense, TxnType.fee} else amount),
-        category_id=cat_id,
-        note=note,
-        is_pending=is_pending,
-    )
-
-    db.session.add(txn)
+        record_payment(current_user.id, account_id, ttype_str, date_str, note, cat_id, amt_str)
+    except ValueError as exc:
+        return redirect(url_for("main.payments_page", warning=str(exc)))
     db.session.commit()
     return redirect(url_for("main.payments_page", success="Payment recorded"))
 
@@ -247,7 +153,7 @@ def payments_create():
 def accounts_set_limit():
     lock_owner(current_user.id)
     account_id = request.form.get("account_id", type=int)
-    limit_str  = (request.form.get("credit_limit") or "").strip()
+    limit_str = (request.form.get("credit_limit") or "").strip()
 
     if not account_id or limit_str == "":
         return redirect(url_for("main.payments_page", warning="Missing account or limit"))
@@ -265,7 +171,9 @@ def accounts_set_limit():
         return redirect(url_for("main.payments_page", warning="Account not found"))
 
     if acc.type != AccountType.credit:
-        return redirect(url_for("main.payments_page", warning="Selected account is not a credit card"))
+        return redirect(
+            url_for("main.payments_page", warning="Selected account is not a credit card")
+        )
 
     # Overwrite AVAILABLE limit to the new value (does not change history)
     acc.credit_limit = new_limit
@@ -274,36 +182,42 @@ def accounts_set_limit():
     return redirect(url_for("main.payments_page", success=f"Updated limit for {acc.name}"))
 
 
-# app/main/payments.py (add below payments_create)
-
-
 @main.route("/payments/settle", methods=["POST"], endpoint="payments_settle")
 @login_required
 def payments_settle():
     lock_owner(current_user.id)
-    card_id     = request.form.get("card_id", type=int)
+    card_id = request.form.get("card_id", type=int)
     from_acc_id = request.form.get("from_account_id", type=int)
-    amt_str     = (request.form.get("amount") or "").strip()
+    amt_str = (request.form.get("amount") or "").strip()
 
     # Parse & validate amount
     try:
         amount = Decimal(amt_str)
     except InvalidOperation:
         return redirect(url_for("main.payments_page", warning="Invalid amount"))
-    if not amount.is_finite() or amount <= 0 or amount >= 10**12 or amount != amount.quantize(Decimal('.01')):
+    if (
+        not amount.is_finite()
+        or amount <= 0
+        or amount >= 10**12
+        or amount != amount.quantize(Decimal(".01"))
+    ):
         return redirect(url_for("main.payments_page", warning="Amount must be greater than 0"))
 
     # Load accounts and validate ownership
     card = db.session.get(Account, card_id)
-    pay  = db.session.get(Account, from_acc_id)
+    pay = db.session.get(Account, from_acc_id)
     if not card or not pay or card.user_id != current_user.id or pay.user_id != current_user.id:
         return redirect(url_for("main.payments_page", warning="Invalid accounts"))
 
     # Types and currency checks
     if card.type != AccountType.credit:
-        return redirect(url_for("main.payments_page", warning="Selected card is not a credit account"))
+        return redirect(
+            url_for("main.payments_page", warning="Selected card is not a credit account")
+        )
     if pay.type == AccountType.credit:
-        return redirect(url_for("main.payments_page", warning="Pay-from account cannot be a credit card"))
+        return redirect(
+            url_for("main.payments_page", warning="Pay-from account cannot be a credit card")
+        )
     if card.currency != pay.currency:
         return redirect(url_for("main.payments_page", warning="Currency mismatch"))
     if not pay.is_active:
@@ -311,7 +225,7 @@ def payments_settle():
 
     # Resolve txn class by currency
     cls_card = TransactionKRW if card.currency == Currency.KRW else TransactionBDT
-    cls_pay  = TransactionKRW if pay.currency  == Currency.KRW  else TransactionBDT
+    cls_pay = TransactionKRW if pay.currency == Currency.KRW else TransactionBDT
 
     # Sum total pending on the card (positive number)
     pend_sum = (
@@ -335,7 +249,9 @@ def payments_settle():
     # Check paying account live balance (you treat initial_balance as live)
     current_balance = Decimal(pay.initial_balance or 0)
     if amount > current_balance:
-        return redirect(url_for("main.payments_page", warning="Insufficient funds in paying account"))
+        return redirect(
+            url_for("main.payments_page", warning="Insufficient funds in paying account")
+        )
 
     # Fetch pending txns FIFO (oldest first)
     pending_txns = (
@@ -357,27 +273,31 @@ def payments_settle():
 
     # 1) Paying account: deduct balance and record an expense row
     pay.initial_balance = current_balance - amount
-    db.session.add(cls_pay(
-        user_id=current_user.id,
-        account_id=pay.id,
-        date=date.today(),
-        type=TxnType.expense,
-        amount=-amount,
-        note=f"Credit card settlement → {card.name}",
-        transfer_group_id=gid,
-    ))
+    db.session.add(
+        cls_pay(
+            user_id=current_user.id,
+            account_id=pay.id,
+            date=date.today(),
+            type=TxnType.expense,
+            amount=-amount,
+            note=f"Credit card settlement → {card.name}",
+            transfer_group_id=gid,
+        )
+    )
 
     # 2) Card side: record settlement credit (positive)
-    db.session.add(cls_card(
-        user_id=current_user.id,
-        account_id=card.id,
-        date=date.today(),
-        type=TxnType.refund,  # or adjustment if you prefer
-        amount=amount,
-        note=f"Settlement from {pay.name}",
-        transfer_group_id=gid,
-        is_pending=False,
-    ))
+    db.session.add(
+        cls_card(
+            user_id=current_user.id,
+            account_id=card.id,
+            date=date.today(),
+            type=TxnType.refund,  # or adjustment if you prefer
+            amount=amount,
+            note=f"Settlement from {pay.name}",
+            transfer_group_id=gid,
+            is_pending=False,
+        )
+    )
 
     # 3) Restore available limit
     card.credit_limit = (card.credit_limit or 0) + amount
@@ -414,7 +334,9 @@ def payments_settle():
 
             # (b) reduce the original pending txn amount by the paid chunk
             # original amount is negative; add the paid (positive) toward zero
-            t.amount = Decimal(t.amount) + Decimal(remaining)  # e.g., -100 + 30 => -70 remains pending
+            t.amount = Decimal(t.amount) + Decimal(
+                remaining
+            )  # e.g., -100 + 30 => -70 remains pending
             # keep is_pending=True
             remaining = Decimal("0")
 
@@ -437,6 +359,7 @@ def accounts_set_balance_exact():
         return redirect(url_for("main.payments_page", warning="Missing fields"))
 
     from decimal import Decimal, InvalidOperation
+
     try:
         target = Decimal(target_str).quantize(Decimal("0.01"))
     except InvalidOperation:
@@ -457,11 +380,6 @@ def accounts_set_balance_exact():
     return redirect(url_for("main.payments_page", success="Balance updated"))
 
 
-from datetime import datetime
-from flask import Blueprint, render_template, request
-from flask_login import login_required, current_user
-from ..services.credit_cards import cc_totals_by_account, cc_transactions
-
 @main.route("/credit-cards", endpoint="credit_cards_page")
 @login_required
 def credit_cards_page():
@@ -475,26 +393,39 @@ def credit_cards_page():
 
     return render_template(
         "credit_cards.html",
-        year=year, month=month,
+        year=year,
+        month=month,
         account_id=account_id,
-        totals=totals, txns=txns,
+        totals=totals,
+        txns=txns,
     )
+
 
 @main.get("/api/credit-cards/totals", endpoint="api_credit_cards_totals")
 @login_required
 def api_credit_cards_totals():
     from datetime import datetime
+
     now = datetime.now()
-    year  = int(request.args.get("year")  or now.year)
+    year = int(request.args.get("year") or now.year)
     month = int(request.args.get("month") or now.month)
 
     totals = cc_totals_by_account(current_user.id, year, month)
 
-    def fmt(v): 
-        try: return f"₩{int(v or 0):,}"
-        except: return "₩0"
+    def fmt(v):
+        try:
+            return f"₩{int(v or 0):,}"
+        except:
+            return "₩0"
 
-    return jsonify([
-        {"id": t["id"], "name": t["name"], "total_spent": float(t["total_spent"]), "total_spent_fmt": fmt(t["total_spent"])}
-        for t in totals
-    ])
+    return jsonify(
+        [
+            {
+                "id": t["id"],
+                "name": t["name"],
+                "total_spent": float(t["total_spent"]),
+                "total_spent_fmt": fmt(t["total_spent"]),
+            }
+            for t in totals
+        ]
+    )

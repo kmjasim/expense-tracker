@@ -1,4 +1,3 @@
-# routes_recurring.py (or inside your existing blueprint file)
 from ..main import main
 from ..services.finance.ledger import lock_owner
 from datetime import date
@@ -152,7 +151,6 @@ def recurring_delete(rid):
     db.session.commit()
     return redirect(url_for("main.recurring_page", success="Deleted"))
 
-# routes_recurring.py
 @main.route("/recurring/run-now", methods=["POST"], endpoint="recurring_run_now")
 @login_required
 def recurring_run_now():

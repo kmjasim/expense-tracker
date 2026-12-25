@@ -1,4 +1,3 @@
-# app/main/finance_score_routes.py
 from flask import request, jsonify, current_app
 from flask_login import login_required, current_user
 from app.main import main

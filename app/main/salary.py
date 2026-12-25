@@ -1,41 +1,42 @@
-from datetime import date, datetime, time, timedelta
-from decimal import Decimal
-from flask import render_template, request, redirect, url_for,jsonify
-from flask_login import login_required, current_user
-from sqlalchemy import func
-from ..extensions import db
-from ..models import SalarySettings, WorkLog, Holiday, SalaryAdjust, PaidLeaveBalance
-from . import main
-from app.utils.helpers import get_page_title
 import calendar
 import os
 import tempfile
-from flask import send_file, request
-from app.utils.payslip_pdf import draw_payslip_page, draw_logs_page
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from flask import jsonify, redirect, render_template, request, send_file, url_for
+from flask_login import current_user, login_required
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
-from ..services.payroll import (
-    count_paid_leave_days_for_year,
-    get_or_create_paid_leave_balance,
-    sync_paid_leave_balance,
-    is_paid_leave,
-    iter_months,
-    _uid,
-    _d,
-    fmt_krw,
-    fmt_hours_from_minutes,
-    get_or_create_settings,
-    month_bounds,
-    month_start,
-    get_current_settings,
-    get_settings_for_month,
-    is_weekend,
-    is_holiday,
-    week_start_monday,
-    compute_minutes_for_day,
-    calc_month_summary
+from app.services.salary_analysis import (
+    _salary_adjust_breakdown,
+    _salary_analysis_insights,
+    _salary_float,
+    _salary_hours_from_minutes,
+    _salary_logs_for_period,
 )
+from app.utils.helpers import get_page_title
+from app.utils.payslip_pdf import draw_logs_page, draw_payslip_page
+
+from ..extensions import db
+from ..models import Holiday, SalaryAdjust, SalarySettings, WorkLog
+from ..services.payroll import (
+    _d,
+    _uid,
+    calc_month_summary,
+    compute_minutes_for_day,
+    count_paid_leave_days_for_year,
+    fmt_krw,
+    get_current_settings,
+    get_or_create_paid_leave_balance,
+    get_or_create_settings,
+    iter_months,
+    month_bounds,
+    sync_paid_leave_balance,
+)
+from . import main
+
 
 @main.route("/salary", methods=["GET"])
 @login_required
@@ -48,16 +49,16 @@ def salary_page():
 
     start, end = month_bounds(year, month)
 
-
     s = summary["settings"]
     adjustments = (
-    SalaryAdjust.query
-    .filter_by(user_id=_uid(), year=year, month=month)
-    .order_by(SalaryAdjust.kind.asc(), SalaryAdjust.id.desc())
-    .all()
+        SalaryAdjust.query.filter_by(user_id=_uid(), year=year, month=month)
+        .order_by(SalaryAdjust.kind.asc(), SalaryAdjust.id.desc())
+        .all()
     )
 
-    gross_additions = summary["overtime_pay"] + summary["allowance_total"] + summary["weekend_holiday_pay"]
+    gross_additions = (
+        summary["overtime_pay"] + summary["allowance_total"] + summary["weekend_holiday_pay"]
+    )
     total_deductions = summary["deduction_total"] + summary["leave_deduction"]
 
     # 1) all days of month
@@ -72,18 +73,18 @@ def salary_page():
 
     # 3) holidays as ISO strings (so your template logic stays same)
     holiday_dates = set(
-        hd.isoformat() for (hd,) in db.session.query(Holiday.holiday_date)
-            .filter(Holiday.user_id == _uid(),
-                    Holiday.holiday_date >= start,
-                    Holiday.holiday_date < end)
-            .all()
+        hd.isoformat()
+        for (hd,) in db.session.query(Holiday.holiday_date)
+        .filter(
+            Holiday.user_id == _uid(), Holiday.holiday_date >= start, Holiday.holiday_date < end
+        )
+        .all()
     )
 
     paid_leave_balance = sync_paid_leave_balance(_uid(), year)
 
     paid_leave_logs = (
-        WorkLog.query
-        .filter(
+        WorkLog.query.filter(
             WorkLog.user_id == _uid(),
             WorkLog.work_date >= date(year, 1, 1),
             WorkLog.work_date < date(year + 1, 1, 1),
@@ -103,22 +104,17 @@ def salary_page():
         gross_additions_str=fmt_krw(gross_additions),
         total_deductions_str=fmt_krw(total_deductions),
         adjustments=adjustments,
-
         # settings defaults for the form
         default_lunch_minutes=int(s.default_lunch_minutes or 0),
-
         # card values (formatted)
         base_salary_str=fmt_krw(summary["base_salary"]),
         overtime_pay_str=fmt_krw(summary["overtime_pay"]),
         overtime_hours_str=summary["overtime_hours_str"],
-
         weekend_holiday_pay_str=fmt_krw(summary["weekend_holiday_pay"]),
         weekend_holiday_days=summary["weekend_holiday_days"],
         weekend_holiday_hours_str=summary["weekend_holiday_hours_str"],
-
         allowance_str=fmt_krw(summary["allowance_total"]),
         deductions_str=fmt_krw(summary["deduction_total"]),
-
         leave_total_deduction_str=fmt_krw(summary["leave_deduction"]),
         leave_days=summary["leave_days"],
         penalty_days=summary["penalty_days"],
@@ -141,18 +137,13 @@ def salary_page():
     )
 
 
-
 @main.route("/holidays", methods=["GET"])
 @login_required
 def holidays_page():
     year = request.args.get("year", type=int) or date.today().year
 
-    start = date(year, 1, 1)
-    end = date(year + 1, 1, 1)
-
     holidays = (
-        Holiday.query
-        .filter_by(user_id=_uid(), year=year)
+        Holiday.query.filter_by(user_id=_uid(), year=year)
         .order_by(Holiday.holiday_date.asc())
         .all()
     )
@@ -164,6 +155,7 @@ def holidays_page():
         holidays=holidays,
         today=date.today(),
     )
+
 
 @main.route("/holidays/add", methods=["POST"])
 @login_required
@@ -196,7 +188,6 @@ def holiday_add():
     return redirect(url_for("main.holidays_page", year=yr))
 
 
-
 @main.route("/holidays/<int:hid>/delete", methods=["POST"])
 @login_required
 def holiday_delete(hid):
@@ -210,13 +201,11 @@ def holiday_delete(hid):
     return redirect(url_for("main.holidays_page", year=yr))
 
 
-
-from decimal import Decimal
-
 @main.route("/salary/settings", methods=["GET", "POST"])
 @login_required
 def salary_settings_page():
     if request.method == "POST":
+
         def to_int(x, default=0):
             try:
                 return int(str(x).strip())
@@ -240,16 +229,20 @@ def salary_settings_page():
         default_lunch_minutes = to_int(request.form.get("default_lunch_minutes"), 0)
 
         # clamps
-        if base_salary < 0: base_salary = 0
-        if hourly_rate < 0: hourly_rate = Decimal("0")
-        if hours_per_day <= 0: hours_per_day = Decimal("8")
-        if overtime_multiplier <= 0: overtime_multiplier = Decimal("1.5")
-        if default_lunch_minutes < 0: default_lunch_minutes = 0
+        if base_salary < 0:
+            base_salary = 0
+        if hourly_rate < 0:
+            hourly_rate = Decimal("0")
+        if hours_per_day <= 0:
+            hours_per_day = Decimal("8")
+        if overtime_multiplier <= 0:
+            overtime_multiplier = Decimal("1.5")
+        if default_lunch_minutes < 0:
+            default_lunch_minutes = 0
 
         # ✅ upsert by (user_id, effective_from)
         row = (
-            SalarySettings.query
-            .filter_by(user_id=_uid(), effective_from=eff)
+            SalarySettings.query.filter_by(user_id=_uid(), effective_from=eff)
             .order_by(SalarySettings.id.desc())
             .first()
         )
@@ -269,8 +262,7 @@ def salary_settings_page():
     # GET
     current = get_current_settings(_uid())
     history = (
-        SalarySettings.query
-        .filter_by(user_id=_uid())
+        SalarySettings.query.filter_by(user_id=_uid())
         .order_by(SalarySettings.effective_from.desc(), SalarySettings.id.desc())
         .all()
     )
@@ -278,13 +270,12 @@ def salary_settings_page():
     return render_template(
         "settings.html",
         page_title=get_page_title(),
-        settings=current,     # current effective settings
-        history=history,      # all versions
+        settings=current,  # current effective settings
+        history=history,  # all versions
         today=date.today(),
     )
 
 
-# ---------- actions ----------
 @main.route("/salary/log", methods=["POST"])
 @login_required
 def salary_log_save():
@@ -299,7 +290,7 @@ def salary_log_save():
     out_t = datetime.strptime(out_str, "%H:%M").time() if out_str else None
 
     lunch_min = int(request.form.get("lunch_minutes") or 0)
-    full_leave = (request.form.get("is_full_day_leave") == "on")
+    full_leave = request.form.get("is_full_day_leave") == "on"
     leave_type = (request.form.get("leave_type") or "unpaid").strip()
 
     if leave_type not in ("paid", "unpaid"):
@@ -309,7 +300,9 @@ def salary_log_save():
 
     s = get_or_create_settings(_uid())
 
-    worked, regular, overtime = compute_minutes_for_day(_uid(), s, d, in_t, out_t, lunch_min, full_leave)
+    worked, regular, overtime = compute_minutes_for_day(
+        _uid(), s, d, in_t, out_t, lunch_min, full_leave
+    )
 
     log = WorkLog.query.filter_by(user_id=_uid(), work_date=d).first()
     if not log:
@@ -398,18 +391,13 @@ def salary_adjust_copy_prev():
         p_year, p_month = year, month - 1
 
     # get previous month lines
-    prev = (
-        SalaryAdjust.query
-        .filter_by(user_id=_uid(), year=p_year, month=p_month)
-        .all()
-    )
+    prev = SalaryAdjust.query.filter_by(user_id=_uid(), year=p_year, month=p_month).all()
     if not prev:
         return redirect(url_for("main.salary_page", year=year, month=month))
 
     # current month existing keys (avoid duplicates)
     existing = (
-        SalaryAdjust.query
-        .filter_by(user_id=_uid(), year=year, month=month)
+        SalaryAdjust.query.filter_by(user_id=_uid(), year=year, month=month)
         .with_entities(SalaryAdjust.kind, SalaryAdjust.label)
         .all()
     )
@@ -422,20 +410,24 @@ def salary_adjust_copy_prev():
         if key in existing_keys:
             continue
 
-        db.session.add(SalaryAdjust(
-            user_id=_uid(),
-            year=year,
-            month=month,
-            kind=a.kind,
-            label=a.label,
-            amount=a.amount,
-        ))
+        db.session.add(
+            SalaryAdjust(
+                user_id=_uid(),
+                year=year,
+                month=month,
+                kind=a.kind,
+                label=a.label,
+                amount=a.amount,
+            )
+        )
         created += 1
 
     if created:
         db.session.commit()
 
     return redirect(url_for("main.salary_page", year=year, month=month))
+
+
 @main.route("/salary/adjust/<int:adj_id>/edit", methods=["POST"])
 @login_required
 def salary_adjust_edit(adj_id):
@@ -480,7 +472,7 @@ def salary_long_leave_apply():
     start = datetime.strptime(request.form["start_date"], "%Y-%m-%d").date()
     end = datetime.strptime(request.form["end_date"], "%Y-%m-%d").date()
     note = (request.form.get("note") or "").strip()
-    overwrite = (request.form.get("overwrite") == "on")
+    overwrite = request.form.get("overwrite") == "on"
     leave_type = (request.form.get("leave_type") or "unpaid").strip()
 
     if leave_type not in ("paid", "unpaid"):
@@ -495,9 +487,9 @@ def salary_long_leave_apply():
     # preload holiday dates in range (fast)
     holiday_rows = (
         db.session.query(Holiday.holiday_date)
-        .filter(Holiday.user_id == _uid(),
-                Holiday.holiday_date >= start,
-                Holiday.holiday_date <= end)
+        .filter(
+            Holiday.user_id == _uid(), Holiday.holiday_date >= start, Holiday.holiday_date <= end
+        )
         .all()
     )
     holiday_set = {d[0] for d in holiday_rows}
@@ -553,7 +545,10 @@ def salary_long_leave_apply():
     db.session.commit()
 
     # go to month of start (or end) — we'll use start
-    return redirect(url_for("main.salary_page", year=start.year, month=start.month,today=date.today()))
+    return redirect(
+        url_for("main.salary_page", year=start.year, month=start.month, today=date.today())
+    )
+
 
 @main.route("/salary/leave/remove", methods=["POST"])
 @login_required
@@ -565,20 +560,17 @@ def salary_long_leave_remove():
         start, end = end, start
 
     # Only target logs that are marked as full-day leave
-    qy = (
-        WorkLog.query
-        .filter(
-            WorkLog.user_id == _uid(),
-            WorkLog.work_date >= start,
-            WorkLog.work_date <= end,
-            WorkLog.is_full_day_leave.is_(True),
-        )
+    qy = WorkLog.query.filter(
+        WorkLog.user_id == _uid(),
+        WorkLog.work_date >= start,
+        WorkLog.work_date <= end,
+        WorkLog.is_full_day_leave.is_(True),
     )
 
     # safest: delete only "pure leave rows" (no in/out and 0 minutes)
     logs = qy.all()
     for log in logs:
-        pure_leave = (log.in_time is None and log.out_time is None and (log.worked_minutes or 0) == 0)
+        pure_leave = log.in_time is None and log.out_time is None and (log.worked_minutes or 0) == 0
         if pure_leave:
             db.session.delete(log)
         else:
@@ -589,14 +581,12 @@ def salary_long_leave_remove():
     return redirect(url_for("main.salary_page", year=start.year, month=start.month))
 
 
-
-
 @main.route("/salary/download/pdf", methods=["GET"])
 @login_required
 def salary_download_pdf():
     kind = request.args.get("kind", "payslip")
     from_ym = request.args.get("from")  # "YYYY-MM"
-    to_ym = request.args.get("to")      # "YYYY-MM"
+    to_ym = request.args.get("to")  # "YYYY-MM"
 
     if not from_ym or not to_ym:
         return redirect(url_for("main.salary_page"))
@@ -620,20 +610,17 @@ def salary_download_pdf():
             # ✅ build detailed deductions for THIS month
             deduction_items = [
                 (d.label, d.amount)
-                for d in (SalaryAdjust.query
-                        .filter_by(user_id=_uid(), year=year, month=month, kind="deduction")
-                        .order_by(SalaryAdjust.label.asc())
-                        .all())
+                for d in (
+                    SalaryAdjust.query.filter_by(
+                        user_id=_uid(), year=year, month=month, kind="deduction"
+                    )
+                    .order_by(SalaryAdjust.label.asc())
+                    .all()
+                )
             ]
 
-
             draw_payslip_page(
-                c,
-                current_user,
-                year,
-                month,
-                summary,
-                deduction_items=deduction_items
+                c, current_user, year, month, summary, deduction_items=deduction_items
             )
 
         else:
@@ -644,7 +631,9 @@ def salary_download_pdf():
     c.save()
 
     filename = f"{kind}_{fy}-{fm:02d}_to_{ty}-{tm:02d}.pdf"
-    return send_file(out_path, as_attachment=True, download_name=filename, mimetype="application/pdf")
+    return send_file(
+        out_path, as_attachment=True, download_name=filename, mimetype="application/pdf"
+    )
 
 
 @main.route("/salary/summary-data", methods=["GET"])
@@ -708,7 +697,7 @@ def salary_summary_data():
         summary=payload,
     )
 
-# ---------- Salary Analysis Page ----------
+
 @main.route("/salary-analysis", methods=["GET"])
 @login_required
 def salary_analysis():
@@ -720,154 +709,6 @@ def salary_analysis():
         current_year=today.year,
         current_month=today.month,
     )
-
-
-def _salary_float(value):
-    return round(float(_d(value)), 2)
-
-
-def _salary_hours_from_minutes(minutes):
-    return round(float(Decimal(minutes or 0) / Decimal(60)), 2)
-
-
-def _salary_adjust_breakdown(user_id, year, month=None):
-    query = SalaryAdjust.query.filter(
-        SalaryAdjust.user_id == user_id,
-        SalaryAdjust.year == year,
-    )
-
-    if month:
-        query = query.filter(SalaryAdjust.month == month)
-
-    rows = (
-        query
-        .with_entities(
-            SalaryAdjust.kind,
-            SalaryAdjust.label,
-            func.coalesce(func.sum(SalaryAdjust.amount), 0).label("total_amount"),
-            func.count(SalaryAdjust.id).label("count"),
-        )
-        .group_by(SalaryAdjust.kind, SalaryAdjust.label)
-        .order_by(SalaryAdjust.kind.asc(), func.sum(SalaryAdjust.amount).desc())
-        .all()
-    )
-
-    result = []
-
-    for row in rows:
-        result.append({
-            "kind": row.kind,
-            "label": row.label,
-            "amount": _salary_float(row.total_amount),
-            "count": int(row.count or 0),
-        })
-
-    return result
-
-
-def _salary_logs_for_period(user_id, year, month=None):
-    if month:
-        start, end = month_bounds(year, month)
-    else:
-        start = date(year, 1, 1)
-        end = date(year + 1, 1, 1)
-
-    logs = (
-        WorkLog.query
-        .filter(
-            WorkLog.user_id == user_id,
-            WorkLog.work_date >= start,
-            WorkLog.work_date < end,
-        )
-        .all()
-    )
-
-    worked_days = 0
-    total_worked_minutes = 0
-    total_regular_minutes = 0
-    total_overtime_minutes = 0
-    leave_days = 0
-
-    for log in logs:
-        worked_minutes = int(log.worked_minutes or 0)
-
-        if worked_minutes > 0:
-            worked_days += 1
-
-        if log.is_full_day_leave:
-            leave_days += 1
-
-        total_worked_minutes += worked_minutes
-        total_regular_minutes += int(log.regular_minutes or 0)
-        total_overtime_minutes += int(log.overtime_minutes or 0)
-
-    return {
-        "worked_days": worked_days,
-        "logged_days": len(logs),
-        "leave_days_logged": leave_days,
-        "worked_hours": _salary_hours_from_minutes(total_worked_minutes),
-        "regular_hours": _salary_hours_from_minutes(total_regular_minutes),
-        "overtime_hours_logged": _salary_hours_from_minutes(total_overtime_minutes),
-    }
-
-
-def _salary_analysis_insights(summary, adjustments):
-    insights = []
-
-    gross = summary["gross"]
-    net = summary["net"]
-    total_deductions = summary["total_deductions"]
-
-    if gross > 0:
-        deduction_rate = round((total_deductions / gross) * 100, 2)
-    else:
-        deduction_rate = 0
-
-    if deduction_rate >= 20:
-        insights.append({
-            "type": "warning",
-            "title": "High deduction ratio",
-            "text": f"Your total deductions are {deduction_rate}% of gross salary. Check insurance, tax, leave, and short-hour deductions.",
-        })
-    else:
-        insights.append({
-            "type": "success",
-            "title": "Deduction ratio looks controlled",
-            "text": f"Your total deductions are {deduction_rate}% of gross salary.",
-        })
-
-    deduction_items = [item for item in adjustments if item["kind"] == "deduction"]
-
-    if deduction_items:
-        top = max(deduction_items, key=lambda item: item["amount"])
-        insights.append({
-            "type": "info",
-            "title": "Biggest deduction",
-            "text": f"{top['label']} is your biggest deduction: {int(top['amount']):,}₩.",
-        })
-
-    if summary["overtime_pay"] > 0:
-        insights.append({
-            "type": "primary",
-            "title": "Overtime impact",
-            "text": f"Overtime added {int(summary['overtime_pay']):,}₩ to your salary.",
-        })
-
-    if summary["leave_deduction"] > 0:
-        insights.append({
-            "type": "danger",
-            "title": "Leave / short-hour deduction",
-            "text": f"Leave and short-hour deduction reduced salary by {int(summary['leave_deduction']):,}₩.",
-        })
-
-    if net > 0 and gross > 0:
-        insights.append({
-            "type": "secondary",
-            "title": "Net salary ratio",
-            "text": f"Your net salary is {round((net / gross) * 100, 2)}% of gross salary.",
-        })
-
-    return insights
 
 
 @main.route("/api/salary-analysis", methods=["GET"])
@@ -909,16 +750,18 @@ def api_salary_analysis():
         regular_deduction = _d(month_summary["deduction_total"])
         leave_deduction = _d(month_summary["leave_deduction"])
 
-        monthly_series.append({
-            "month": m,
-            "label": calendar.month_abbr[m],
-            "gross": _salary_float(gross),
-            "net": _salary_float(net),
-            "overtime_pay": _salary_float(month_summary["overtime_pay"]),
-            "weekend_holiday_pay": _salary_float(month_summary["weekend_holiday_pay"]),
-            "allowance": _salary_float(month_summary["allowance_total"]),
-            "deductions": _salary_float(regular_deduction + leave_deduction),
-        })
+        monthly_series.append(
+            {
+                "month": m,
+                "label": calendar.month_abbr[m],
+                "gross": _salary_float(gross),
+                "net": _salary_float(net),
+                "overtime_pay": _salary_float(month_summary["overtime_pay"]),
+                "weekend_holiday_pay": _salary_float(month_summary["weekend_holiday_pay"]),
+                "allowance": _salary_float(month_summary["allowance_total"]),
+                "deductions": _salary_float(regular_deduction + leave_deduction),
+            }
+        )
 
         if m not in months_to_analyze:
             continue
@@ -948,19 +791,15 @@ def api_salary_analysis():
         "year": year,
         "month": month,
         "mode": "month" if month else "year",
-
         "base_salary": _salary_float(total_base_salary),
         "overtime_pay": _salary_float(total_overtime_pay),
         "weekend_holiday_pay": _salary_float(total_weekend_holiday_pay),
         "allowance_total": _salary_float(total_allowance),
-
         "regular_deduction_total": _salary_float(total_regular_deduction),
         "leave_deduction": _salary_float(total_leave_deduction),
         "total_deductions": _salary_float(total_deductions),
-
         "gross": _salary_float(total_gross),
         "net": _salary_float(total_net),
-
         "overtime_hours": _salary_hours_from_minutes(total_overtime_minutes),
         "weekend_holiday_hours": _salary_hours_from_minutes(total_weekend_holiday_minutes),
         "weekend_holiday_days": total_weekend_holiday_days,
@@ -971,14 +810,17 @@ def api_salary_analysis():
 
     insights = _salary_analysis_insights(summary, adjustments)
 
-    return jsonify({
-        "ok": True,
-        "summary": summary,
-        "monthly_series": monthly_series,
-        "adjustments": adjustments,
-        "log_summary": log_summary,
-        "insights": insights,
-    })
+    return jsonify(
+        {
+            "ok": True,
+            "summary": summary,
+            "monthly_series": monthly_series,
+            "adjustments": adjustments,
+            "log_summary": log_summary,
+            "insights": insights,
+        }
+    )
+
 
 @main.route("/salary/paid-leave/update", methods=["POST"])
 @login_required
@@ -998,4 +840,6 @@ def paid_leave_update():
 
     db.session.commit()
 
-    return redirect(url_for("main.salary_page", year=year, month=request.form.get("month", date.today().month)))
+    return redirect(
+        url_for("main.salary_page", year=year, month=request.form.get("month", date.today().month))
+    )

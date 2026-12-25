@@ -13,11 +13,6 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 
-    <!-- {# Optional page-specific CSS via page_slug, e.g. 'payments' -> css/payments.css #}
-    {% if page_slug %}
-      <link rel="stylesheet" href="{{ url_for('static', filename='css/' ~ page_slug ~ '.css') }}">
-    {% endif %} -->
-
     {# Extra per-page blocks remain supported #}
     {% block extra_css %}{% endblock %}
     {% block styles %}{% endblock %}
@@ -55,12 +50,7 @@
     <!-- Flatpickr -->
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
-
-
-
-
-    {# Optional page-specific JS via page_slug, e.g. 'payments' -> js/payments.js #}
-    {% if page_slug %}
+    {% if page_slug in ["budget", "reports", "salary", "transfers"] %}
       <script src="{{ url_for('static', filename='js/' ~ page_slug ~ '.js') }}" defer></script>
     {% endif %}
 

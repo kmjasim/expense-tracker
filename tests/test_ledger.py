@@ -45,6 +45,42 @@ class Ledger(unittest.TestCase):
     def post(self, url, **fields):
         return self.c.post(url, data=dict(csrf_token='test', **fields))
 
+    def test_payment_amounts_and_balances(self):
+        from decimal import Decimal
+        fields = dict(account_id=2, date=self.day.isoformat(), type="expense")
+        count = B.query.count()
+        for bad in ("NaN", "Infinity", "0", "-1", "0.001", "50001"):
+            response = self.post("/payments/new", amount=bad, **fields)
+            self.assertIn("warning=", response.location)
+        self.assertEqual(B.query.count(), count)
+        self.assertEqual(db.session.get(Account, 2).initial_balance, 50000)
+        self.post("/payments/new", amount="12.25", **fields)
+        self.assertEqual(db.session.get(Account, 2).initial_balance, Decimal("49987.75"))
+        self.assertEqual(B.query.filter_by(type="expense").one().amount, Decimal("-12.25"))
+        self.assertEqual(db.session.get(Account, 1).initial_balance, 50000)
+
+    def test_csv_text_and_amounts(self):
+        import csv
+        for code, model in [("KRW", K), ("BDT", B)]:
+            tx = db.session.get(model, 2)
+            tx.note = "=1+2"
+            db.session.commit()
+            response = self.c.get(f"/transactions/export/{code}.csv")
+            rows = list(csv.reader(response.get_data(as_text=True).splitlines()))
+            row = next(row for row in rows if "'=1+2" in row)
+            self.assertEqual(float(row[5]), float(tx.amount))
+
+    def test_local_assets(self):
+        import re
+        for path in ("/", "/transactions", "/payments", "/reports", "/budget",
+                     "/transfers", "/salary", "/expense_analysis", "/investments"):
+            page = self.c.get(path).get_data(as_text=True)
+            urls = re.findall(r"""(?:src|href)=["'](/static/[^"']+\.(?:css|js))""", page)
+            self.assertTrue(urls, path)
+            for url in urls:
+                with self.c.get(url) as response:
+                    self.assertEqual(response.status_code, 200, (path, url))
+
     def test_spending(self):
         self.assertEqual([r.id for r in K.query.filter(spending(K))], [1, 2])
         self.assertEqual([r.id for r in B.query.filter(spending(B))], [3])
@@ -78,6 +114,8 @@ class Ledger(unittest.TestCase):
     def test_pages(self):
         for path in ('/', '/transactions', '/api/expense_breakdown', '/api/finance-score', '/api/send_overview', '/api/cashflow', '/api/krw_income_spent', '/expense_analysis', '/integrity', '/api/expense-analysis', '/reports', '/reports/explorer', '/payments',
                      '/transfers', '/budget', '/investments', '/lotto-analyzer', '/salary',
+                     '/reports/explorer/export/pdf', '/reports/explorer/export/csv',
+                     '/api/salary-analysis', '/api/expense-analysis/category-transactions?category_id=1',
                      '/reports/export/csv','/reports/export/pdf', '/transactions/export/BDT.pdf', '/transactions/export/KRW.pdf', '/transactions/export/BDT.csv'):
             with self.subTest(path=path):
                 self.assertEqual(self.c.get(path).status_code, 200)

@@ -1,20 +1,3 @@
-# app/__init__.py
-# ------------------------------------------------------------
-# Flask application factory with clear, layered registration:
-# - register_extensions()
-# - register_blueprints()
-# - register_template_filters()
-# - register_context_processors()
-# - register_cli()
-# - register_error_handlers()  (placeholder)
-#
-# Notes:
-# - We call load_dotenv() once at import time.
-# - We keep your login_manager.user_loader near extension setup.
-# - We remove the old ".services.routes" import (no longer needed after splitting routes).
-# - We make sure context processor returns ACTUAL menu data (calls filtered_menu()).
-# ------------------------------------------------------------
-
 import os
 from dotenv import load_dotenv
 
@@ -22,13 +5,10 @@ from flask import Flask, url_for, request
 from flask_login import current_user
 
 load_dotenv()
-from .config import Config
 from .extensions import db, migrate, login_manager, mail
 from .models import User  # ensure models registered
 from .navigation import MENU
 
-# Load environment from .env exactly once
-load_dotenv()
 
 
 def create_app(overrides=None) -> Flask:

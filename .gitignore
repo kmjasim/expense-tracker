@@ -43,5 +43,13 @@ node_modules/
 # Cache
 .cache/
 
-# __ If you have compiled assets folders, add them here __
-# static/build/
+# Local credentials, backups and historical imports
+!.env.example
+.venv-*/
+.ruff_cache/
+*.dump
+*.sqlite*
+*.db
+backups/
+로또*.csv
+로또*.xlsx

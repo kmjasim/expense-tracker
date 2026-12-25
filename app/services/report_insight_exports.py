@@ -6,6 +6,7 @@ from xml.sax.saxutils import escape
 
 from flask import current_app
 
+from app.utils.csv_export import csv_cell
 from .report_explorer import ReportError
 
 SUMMARY = {
@@ -50,7 +51,7 @@ def source_rows(insight):
 def csv_export(insight,f):
     buf=StringIO();writer=csv.writer(buf)
     def write(values):
-        writer.writerow(["'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')) else '' if v is None else v for v in values])
+        writer.writerow([csv_cell(v) for v in values])
     write(['My Money Report'])
     for pair in filter_labels(insight,f):write(pair)
     write([]);write(['Summary'])
