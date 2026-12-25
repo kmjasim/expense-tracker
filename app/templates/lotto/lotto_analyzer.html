@@ -2,7 +2,7 @@
 {% block content %}
 <link rel="stylesheet" href="{{url_for('static',filename='css/lotto2.css')}}">
 {% macro token_field(action) %}<input type="hidden" name="token" value="{{token}}"><input type="hidden" name="action" value="{{action}}">{% endmacro %}
-<div id="lot" data-today="{{today}}" data-budget="{{budget}}">
+<div id="lot" data-owner="{{current_user.id}}" data-today="{{today}}" data-budget="{{budget}}">
 <div class="lr"><div><small>KOREA &nbsp; / &nbsp; 6·45</small><h1>Lotto Analyzer</h1></div>
 <label>Analysis window<select id="windowSize">{% for i in [10,20,50,100,200,500,1205] %}<option value="{{i}}" {{'selected' if i==50}}>Last {{i}}</option>{% endfor %}<option value="0">All draws</option><option value="-1">Custom count</option></select></label>
 <input hidden id="customWindow" aria-label="Draw count" type="number" min="1" max="10000" value="150"></div>
@@ -23,7 +23,17 @@
 <label>Include<input id="inc" placeholder="7, 11"></label><label>Exclude<input id="exc" placeholder="4, 12"></label>
 {% for key,label,lo,hi,val in [('minSum','Minimum sum',21,255,21),('maxSum','Maximum sum',21,255,255),('run','Max consecutive run',1,6,6),('overlap','Max shared numbers',0,5,5)] %}<label>{{label}}<input id="{{key}}" type="number" min="{{lo}}" max="{{hi}}" value="{{val}}" required></label>{% endfor %}
 <label>Odd / even<select id="odd"><option value="-1">Any</option>{% for i in range(7) %}<option value="{{i}}">{{i}} / {{6-i}}</option>{% endfor %}</select></label></div></details>
-<button>Generate</button></form><div id="picks" aria-live="polite"></div></article>
+<button>Generate</button></form>
+<form id="saveBatch" method="post" hidden>
+  {{ token_field('save_generated') }}
+  <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+  <label>Draw round<input name="round" type="number" min="1" max="10000" required></label>
+  <p>Practice picks only. Already saved sets are skipped.</p>
+  <button type="submit">Save all</button>
+  <a href="#tickets">My tickets</a>
+  <button type="button" class="light" id="clearBatch">Clear generator</button>
+</form>
+<div id="picks" aria-live="polite"></div></article>
 <article><h2>Historical backtest</h2><p>One set per strategy per round, repeated five times. Each uses up to the selected number of earlier draws, with at least 10 required. Standard strategies only, without filters.</p>
 <label>Most recent test rounds<select id="testSize"><option>50</option><option>100</option><option>500</option><option value="0">All eligible</option></select></label>
 <button id="test">Run comparison</button><div id="comparison" aria-live="polite"></div></article></section>

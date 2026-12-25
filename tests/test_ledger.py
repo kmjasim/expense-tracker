@@ -81,6 +81,24 @@ class Ledger(unittest.TestCase):
                 with self.c.get(url) as response:
                     self.assertEqual(response.status_code, 200, (path, url))
 
+    def test_lotto_batch(self):
+        from app.main.lotto import Ticket
+        path = '/lotto-analyzer'
+        self.c.get(path)
+        with self.c.session_transaction() as session:
+            token = session['lotto_token']
+        def save(rows):
+            return self.post(path, action='save_generated', token=token, round='1256', pick=rows)
+        picks = ['1,2,3,4,5,6', '7,8,9,10,11,12']
+        save([picks[0], '1,1,2,3,4,5'])
+        self.assertEqual(Ticket.query.count(), 0)
+        self.assertTrue(save(picks).location.endswith('#generator'))
+        save(picks + [picks[0]])
+        self.assertEqual(Ticket.query.count(), 2)
+        for ticket in Ticket.query.all():
+            self.assertEqual((ticket.owner, ticket.round_no, ticket.cost, ticket.purchased),
+                             (1, 1256, 0, None))
+
     def test_spending(self):
         self.assertEqual([r.id for r in K.query.filter(spending(K))], [1, 2])
         self.assertEqual([r.id for r in B.query.filter(spending(B))], [3])

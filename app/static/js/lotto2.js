@@ -92,7 +92,7 @@ function analyze(){
   $('topPairs').textContent='Top pairs · '+topPairs.slice(0,20).map(([n,m,v])=>n+' + '+m+' ('+v+')').join(' · ');
   $('partner').value=focus;
   renderMap();
-  $('picks').replaceChildren();
+  if(picks.length)renderPicks();
   $('comparison').replaceChildren();
 }
 function renderMap(){
@@ -208,6 +208,28 @@ function sampler(mode,c,include=[],exclude=[]){
   };
 }
 let picks=[];
+const batch=$('saveBatch'), round=batch.elements.round;
+const storageKey='lotto.batch.'+root.dataset.owner;
+const saved=new Set([...root.querySelectorAll('.ticket')].map(t=>t.dataset.round+':'+t.dataset.numbers));
+function remember(){
+  try{
+    if(picks.length)sessionStorage.setItem(storageKey,JSON.stringify({picks,round:round.value}));
+    else sessionStorage.removeItem(storageKey);
+  }catch{} // Saving to the server still works with browser storage disabled.
+}
+function restore(){
+  try{
+    const draft=JSON.parse(sessionStorage.getItem(storageKey));
+    if(!draft || !Array.isArray(draft.picks) || draft.picks.length>10 ||
+       !draft.picks.every(a=>Array.isArray(a)&&a.length===6&&new Set(a).size===6&&a.every(n=>numbers.includes(n))))return;
+    picks=draft.picks;
+    round.value=draft.round;
+  }catch{}
+}
+round.oninput=()=>{remember();renderPicks();};
+$('clearBatch').onclick=()=>{picks=[];remember();renderPicks();};
+batch.onsubmit=()=>{batch.querySelector('[type=submit]').disabled=true;};
+
 function generate(event,replace=-1){
   event?.preventDefault();
   const include=digits($('inc').value),exclude=digits($('exc').value);
@@ -217,7 +239,7 @@ function generate(event,replace=-1){
   const overlap=+$('overlap').value,run=+$('run').value;
   const out=$('picks');
   if(!valid(include)||!valid(exclude)||include.length>6||exclude.length>39||shared(include,exclude)||low>high){
-    out.textContent='Check number ranges, duplicates, conflicts and sums.';return;
+    alert('Check number ranges, duplicates, conflicts and sums.');return;
   }
   const c=counts(data),next=sampler(mode,c,include,exclude);
   const kept=replace<0?[]:picks.filter((a,i)=>i!==replace);
@@ -231,21 +253,40 @@ function generate(event,replace=-1){
   }
   if(replace>=0&&kept.length===target)picks[replace]=kept.at(-1);
   else if(replace<0)picks=kept;
-  out.innerHTML='<p>'+ (kept.length<target?'Search limit reached. Loosen the filters or try again. ':'')+picks.length+' unique sets · Similarity is average hit frequency relative to the most frequent number.</p>'+
+  if(replace<0)round.value=(all.at(-1)?.r||0)+1;
+  remember();
+  renderPicks(kept.length<target);
+}
+function renderPicks(limited=false){
+  const out=$('picks'),c=counts(data);
+  batch.hidden=!picks.length;
+  batch.querySelectorAll('[name=pick]').forEach(el=>el.remove());
+  if(!picks.length&&!limited){out.replaceChildren();return;}
+  const isSaved=a=>saved.has(Number(round.value)+':'+a.join(','));
+  const pending=picks.filter(a=>!isSaved(a));
+  for(const a of pending){
+    const field=document.createElement('input');
+    field.type='hidden';field.name='pick';field.value=a.join(',');
+    batch.append(field);
+  }
+  const submit=batch.querySelector('[type=submit]');
+  submit.disabled=!pending.length;
+  submit.textContent=!pending.length?'All saved':(pending.length===picks.length?'Save all':'Save remaining')+' ('+pending.length+')';
+  out.innerHTML='<p>'+ (limited?'Search limit reached. Loosen the filters or try again. ':'')+picks.length+' unique sets · Similarity is average hit frequency relative to the most frequent number.</p>'+
     picks.map((a,i)=>{
       const similarity=data.length?Math.round(100*sum(a.map(n=>c[n]))/(6*Math.max(1,...c)))+'%':'—';
       const together=sum(a.flatMap(n=>a.filter(m=>m>n).map(m=>pairs[n][m])));
-      return '<div class="row2" data-i="'+i+'"><strong>Set '+(i+1)+'</strong>'+balls(a)+'<details><summary>Analyze · Historical similarity '+similarity+'</summary>'+summary(a)+' · Pair occurrences '+together+'</details><button>Save ticket</button> <button class="light">Copy</button> <button class="light">Regenerate</button></div>';
+      return '<div class="row2" data-i="'+i+'"><strong>Set '+(i+1)+'</strong>'+balls(a)+'<details><summary>Analyze · Historical similarity '+similarity+'</summary>'+summary(a)+' · Pair occurrences '+together+'</details>'+(isSaved(a)?'<button disabled>Saved</button>':'<button>Save ticket</button>')+' <button class="light">Copy</button> <button class="light">Regenerate</button></div>';
     }).join('');
 }
 $('generate').onsubmit=generate;
-$('generate').oninput=()=>{$('picks').replaceChildren();};
+
 $('strategy').onchange=()=>{$('rules').open=$('strategy').value==='Custom';};
 $('picks').onclick=async e=>{
   const btn=e.target.closest('button');
   if(!btn)return;
   const i=+btn.parentElement.dataset.i,a=picks[i].join(', ');
-  if(btn.textContent==='Save ticket')edit({numbers:a,round:(all.at(-1)?.r||0)+1});
+  if(btn.textContent==='Save ticket'){if(round.reportValidity())edit({numbers:a,round:round.value});}
   else if(btn.textContent==='Regenerate')generate(null,i);
   else try{await navigator.clipboard.writeText(a);btn.textContent='Copied';}catch{prompt('Copy numbers',a);}
 };
@@ -271,5 +312,5 @@ $('test').onclick=async()=>{
     out.innerHTML='<p>'+((all.length-start)*5)+' sets per strategy · Main numbers matched. Results vary with each simulation and do not predict future draws.</p><div class="scroll"><table><tr><th>Strategy</th>'+results[0].map((_,i)=>'<th>'+i+'/6</th>').join('')+'</tr>'+results.map((a,j)=>'<tr><td>'+modes[j]+'</td>'+a.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</table></div>';
   }finally{$('test').disabled=$('windowSize').disabled=$('customWindow').disabled=$('testSize').disabled=false;}
 };
-draw();analyze();archive();route();
+draw();analyze();archive();restore();renderPicks();route();
 })();

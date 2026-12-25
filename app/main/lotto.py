@@ -15,6 +15,7 @@ from . import main
 from ..extensions import db
 from ..models import (User, LottoGame, LottoDraw, LottoDrawNumber, LottoDrawStats,
                       TransactionKRW, TxnType)
+from ..services.finance.ledger import lock_owner
 from ..services.lotto_service import compute_draw_stats
 
 GAME = "Korea Lotto 6/45"
@@ -166,6 +167,21 @@ def update_ticket(uid, today, expenses):
     return "Ticket saved." if ticket.purchased else "Saved as a practice pick."
 
 
+def save_generated(uid):
+    """Validate the entire batch before staging any new practice picks."""
+    number = integer(request.form['round'], 1, 10000)
+    rows = request.form.getlist('pick')
+    if not 1 <= len(rows) <= 10:
+        raise ValueError("Choose between one and ten sets.")
+    picks = list(dict.fromkeys(','.join(map(str, parse(row))) for row in rows))
+    lock_owner(uid)
+    existing = {t.numbers for t in Ticket.query.filter_by(owner=uid, round_no=number)}
+    missing = [pick for pick in picks if pick not in existing]
+    for pick in missing:
+        db.session.add(Ticket(owner=uid, round_no=number, numbers=pick, cost=0, prize=0))
+    return f"Round #{number} · {len(missing)} new practice picks saved. {len(picks)-len(missing)} already saved."
+
+
 @main.route('/lotto-analyzer', methods=['GET','POST'])
 @login_required
 def lotto_analyzer():
@@ -184,7 +200,9 @@ def lotto_analyzer():
         action = request.form['action']
         shared = action in ('draw','csv')
         try:
-            if shared:
+            if action == 'save_generated':
+                message = save_generated(uid)
+            elif shared:
                 if not admin:
                     abort(403)
                 if not game:
@@ -199,6 +217,8 @@ def lotto_analyzer():
             db.session.rollback()
             message = str(exc) if type(exc) is ValueError else "Could not save. Check duplicate records and UTF-8 CSV format."
         session['lotto_msg'] = message
+        if action == 'save_generated':
+            return redirect(url_for('main.lotto_analyzer', _anchor='generator'))
         return redirect(url_for('main.lotto_analyzer', _anchor='settings' if shared or action=='limit' else 'tickets'))
     limit = db.session.get(Limit, uid)
     tickets = Ticket.query.filter_by(owner=uid).order_by(Ticket.round_no.desc(), Ticket.id.desc()).all()
