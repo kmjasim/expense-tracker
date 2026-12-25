@@ -17,18 +17,34 @@
 {% endmacro %}
 {% block content %}
 <div class="jd-dashboard main-dashboard" id="jdDashboard" data-currency="{{ selected_currency }}" data-month="{{ month }}" data-cashflow-api="{{ url_for('main.api_cashflow') }}" data-breakdown-api="{{ url_for('main.api_expense_breakdown') }}" data-spending-api="{{ url_for('main.api_krw_income_spent') }}">
-  <header class="jd-header"><div><div class="jd-eyebrow">YOUR FINANCIAL OVERVIEW</div><h1>Your money, clearly.</h1><p>A little perspective on what comes in, goes out, and stays with you.</p></div><div class="jd-actions"><a class="jd-button" href="{{ url_for('main.transactions_page') }}"><i class="bi bi-journal-text" aria-hidden="true"></i>View transactions</a><a class="jd-button jd-button-primary" href="{{ url_for('main.payments_page') }}"><i class="bi bi-plus-lg" aria-hidden="true"></i>Add transaction</a></div></header>
-  <section class="jd-period-bar" aria-label="Dashboard period"><div><i class="bi bi-calendar3" aria-hidden="true"></i><span class="jd-period-label">{{ month_names[month-1] }} {{ year }}</span><span class="jd-currency-pill">{{ selected_currency }}</span></div>
-    <form class="jd-period-form" action="{{ url_for('main.index') }}" method="get"><label class="visually-hidden" for="jdCurrency">Currency</label><select name="currency" id="jdCurrency">{% for cur in ['KRW','BDT'] %}<option value="{{ cur }}" {{ 'selected' if cur==selected_currency else '' }}>{{ cur }}</option>{% endfor %}</select><label class="visually-hidden" for="jdMonth">Month</label><select name="month" id="jdMonth">{% for m in range(1,13) %}<option value="{{ m }}" {{ 'selected' if m==month else '' }}>{{ month_names[m-1] }}</option>{% endfor %}</select><label class="visually-hidden" for="jdYear">Year</label><select name="year" id="jdYear">{% for y in range([year,today.year]|max,[year,today.year]|min-10,-1) %}<option value="{{ y }}" {{ 'selected' if y==year else '' }}>{{ y }}</option>{% endfor %}</select><button class="jd-button jd-button-primary" type="submit">Show overview</button></form>
+  <section class="overview">
+    <div class="net">
+      <div>Income minus spending <button id="maskNet" aria-label="Hide monthly net" aria-pressed="false"><i class="bi bi-eye"></i></button></div>
+      <strong><span id="netValue">{{ cards.savings.value_fmt }}</span><span class="masked">••••••</span></strong>
+      <div>{{ month_names[month-1] }} {{ year }} · {{ selected_currency }}</div>
+    </div>
+    <div class="actions">
+      <button data-open="createEntry"><i class="bi bi-plus-lg"></i>Record</button>
+      <a href="{{ url_for('main.transfers_page') }}"><i class="bi bi-arrow-left-right"></i>Transfer</a>
+      <a href="{{ url_for('main.integrity', period='%04d-%02d'|format(year,month)) }}"><i class="bi bi-pie-chart"></i>Review</a>
+    </div>
   </section>
-  <section class="jd-kpis" aria-label="Monthly summary">{{ kpi('Income','bi-arrow-down-left',cards.income,'income') }}{{ kpi('Account spending','bi-arrow-up-right',cards.expenses,'expenses') }}{{ kpi('Pending expenses','bi-hourglass-split',cards.pending,'pending') }}{{ kpi('Savings','bi-piggy-bank',cards.savings,'savings') }}</section>
+  {% set before = 12 if month==1 else month-1 %}
+  {% set after = 1 if month==12 else month+1 %}
+  <section class="jd-period-bar" aria-label="Dashboard period"><div class="periodSteps">
+    <a aria-label="Previous month" href="{{ url_for('main.index',currency=selected_currency,year=year-(month==1),month=before) }}"><i class="bi bi-chevron-left"></i></a>
+    <b>{{ month_names[month-1] }} {{ year }}</b>
+    <a aria-label="Next month" href="{{ url_for('main.index',currency=selected_currency,year=year+(month==12),month=after) }}"><i class="bi bi-chevron-right"></i></a>
+  </div>
+    <form class="jd-period-form" action="{{ url_for('main.index') }}" method="get"><label class="visually-hidden" for="jdCurrency">Currency</label><select name="currency" id="jdCurrency">{% for cur in ['KRW','BDT'] %}<option value="{{ cur }}" {{ 'selected' if cur==selected_currency else '' }}>{{ cur }}</option>{% endfor %}</select><label class="visually-hidden" for="jdMonth">Month</label><select name="month" id="jdMonth">{% for m in range(1,13) %}<option value="{{ m }}" {{ 'selected' if m==month else '' }}>{{ month_names[m-1] }}</option>{% endfor %}</select><label class="visually-hidden" for="jdYear">Year</label><select name="year" id="jdYear">{% for y in range([year,today.year]|max,[year,today.year]|min-10,-1) %}<option value="{{ y }}" {{ 'selected' if y==year else '' }}>{{ y }}</option>{% endfor %}</select><button class="jd-button jd-button-primary" type="submit">Apply</button></form>
+  </section>
+  <section class="jd-kpis" aria-label="Monthly summary">{{ kpi('Income','bi-arrow-down-left',cards.income,'income') }}{{ kpi('Account spending','bi-arrow-up-right',cards.expenses,'expenses') }}{{ kpi('Pending expenses','bi-hourglass-split',cards.pending,'pending') }}</section>
   {% if recipients %}
     {% set sent = recipients %}
     {% include '_recipient_totals.html' %}
   {% else %}
     <p class="small text-secondary">KRW spending includes transfers to your own Bangladesh accounts.</p>
   {% endif %}
-  <a class="d-inline-block mb-3 text-decoration-none fw-semibold" href="{{ url_for('main.integrity', period='%04d-%02d'|format(year,month)) }}">Review spending and own transfers <i class="bi bi-arrow-right"></i></a>
   <div class="jd-layout"><div class="jd-primary">
     <section class="jd-panel" aria-labelledby="jdCashflowTitle"><div class="jd-panel-head"><div><h2 id="jdCashflowTitle">Cashflow</h2><p class="jd-subtitle">Your income, expenses and net movement through the year.</p></div><div class="jd-panel-controls"><span class="jd-currency-pill">{{ selected_currency }}</span><label class="visually-hidden" for="yearSelect">Cashflow year</label><select id="yearSelect">{% for y in range(year,year-10,-1) %}<option value="{{ y }}" {{ 'selected' if y==year else '' }}>{{ y }}</option>{% endfor %}</select></div></div>
       <div class="jd-balance-line"><div><span class="jd-small-label">Total balance</span><div id="totalBalance" class="jd-balance" aria-live="polite">—</div></div><div class="jd-legend" aria-label="Chart legend"><span><i class="jd-dot" style="background:#168b7d"></i>Income</span><span><i class="jd-dot" style="background:#da806d"></i>Expenses</span><span><i class="jd-dot" style="background:#527ed4"></i>Net</span></div></div>

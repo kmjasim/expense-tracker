@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="csrf-token" content="{{ csrf_token() if csrf_token is defined else '' }}">
     <script src="{{ url_for('static', filename='js/session.js') }}"></script>
     <title>{{ page_title or "Expense Tracker" }}</title>
@@ -21,14 +21,19 @@
     {# Extra per-page blocks remain supported #}
     {% block extra_css %}{% endblock %}
     {% block styles %}{% endblock %}
+    <link rel="stylesheet" href="{{ url_for('static',filename='css/workspace.css') }}">
+    <script src="{{ url_for('static',filename='js/workspace.js') }}" defer></script>
   </head>
-  <body class="bg-light" data-page="{{ page_slug or '' }}">
+  <body class="bg-light {{ 'signed' if current_user.is_authenticated else 'guest' }}" data-page="{{ page_slug or '' }}">
     <div id="app-shell" class="d-flex">
 
       {% import 'partials/sidebar.html' as nav %}
 
       <!-- Sidebar -->
-      {% include "partials/sidebar_frame.html" %}
+      {% if current_user.is_authenticated %}
+        {% include "partials/sidebar_frame.html" %}
+        {% include "partials/quick.html" %}
+      {% endif %}
 
       <!-- Main area -->
       <div id="main" class="flex-grow-1">

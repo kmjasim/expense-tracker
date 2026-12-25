@@ -1,0 +1,26 @@
+<nav class="dock" aria-label="Quick navigation">
+  {% for endpoint,icon,label in [('main.index','house-door','Home'),('main.transactions_page','receipt','History'),('','plus-lg','New'),('main.reports_page','bar-chart','Reports')] %}
+    {% if endpoint %}
+    <a href="{{ url_for(endpoint) }}" {% if request.endpoint == endpoint %}aria-current="page"{% endif %}><i class="bi bi-{{ icon }}"></i>{{ label }}</a>
+    {% else %}
+    <button data-open="createEntry"><i class="bi bi-plus-lg"></i>New</button>
+    {% endif %}
+  {% endfor %}
+  <button data-open="findPage"><i class="bi bi-grid"></i>More</button>
+</nav>
+<dialog id="createEntry" class="sheet" aria-labelledby="entryTitle">
+  <div><h2 id="entryTitle">New transaction</h2><button aria-label="Close" data-close>×</button></div>
+  {% for kind,icon,label,desc in [('expense','bag','Expense','Record a purchase'),('income','arrow-down-left','Income','Record money received'),('transfer','arrow-left-right','Transfer','Move money or send a remittance')] %}
+  <a href="{{ url_for('main.transfers_page') if kind=='transfer' else url_for('main.payments_page',entry=kind) }}"><i class="bi bi-{{ icon }}"></i><span>{{ label }}<small>{{ desc }}</small></span><i class="bi bi-chevron-right"></i></a>
+  {% endfor %}
+</dialog>
+<dialog id="findPage" class="sheet" aria-labelledby="findTitle">
+  <div><h2 id="findTitle">Find a page</h2><button aria-label="Close" data-close>×</button></div>
+  <input type="search" placeholder="Search pages…" aria-label="Search pages" autofocus>
+  {% for item in menu if not item.section %}
+    {% for link in item.children or [item] %}
+      <a href="{{ link._href }}"><i class="{{ link.icon or item.icon }}"></i>{{ link.label }}</a>
+    {% endfor %}
+  {% endfor %}
+  <p hidden>No matching pages</p>
+</dialog>

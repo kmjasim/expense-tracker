@@ -8,7 +8,7 @@
         {% set has_children = item.children and (item.children|length > 0) %}
         {% set link_classes = 'sidebar-link d-flex align-items-center' %}
         {% set li_classes = 'mt-1' %}
-        {% set collapse_id = 'm' ~ loop.index ~ '-' ~ (item.label|replace(' ', '-')|lower) %}
+        {% set collapse_id = ('mobile-' if mobile else 'desk-') ~ loop.index ~ '-' ~ (item.label|replace(' ', '-')|lower) %}
         <li class="{{ li_classes }}">
           {% if has_children %}
             <a class="{{ link_classes }} w-100 text-start {{ 'active' if item._open }}"
